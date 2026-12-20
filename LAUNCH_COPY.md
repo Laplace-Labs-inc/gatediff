@@ -18,8 +18,8 @@ GateDiff takes the opposite approach:
 3. Optional Stage-2 LLM witness verifier (bring any OpenAI-compatible local vLLM or cloud endpoint via GATEDIFF_LLM_URL) to falsify FPs and attach exploit triggers.
 
 You can try it immediately on any public GitHub PR URL at https://gatediff.laplace-labs.com or drop the open-source GitHub Action into any repo in 30 seconds:
-- Repo: https://github.com/sukryu/gatediff
-- Live dogfood PR showing GateDiff commenting on a vulnerable Go PR: https://github.com/sukryu/gatediff/pull/1
+- Repo: https://github.com/Laplace-Labs-inc/gatediff
+- Live dogfood PR showing GateDiff commenting on a vulnerable Go PR: https://github.com/Laplace-Labs-inc/gatediff/pull/1
 
 I'm also working on wiring my deeper Rust & Go interprocedural IR/CFG/MiniSSA + falsification-probe + PoC/patch engine into a Pro tier if there's real demand. Brutally honest feedback welcome — what false positives or missing blocker rules would make you actually keep this enabled in CI?
 ```
@@ -39,8 +39,8 @@ So I built an open-source, zero-noise alternative called GateDiff:
 - Runs in <5ms with $0 API keys (deterministic Stage-1 security & critical-bug gates for Go/TS/Python/Rust) + optional Stage-2 LLM witness verifier if you want to hook up a local/cloud model.
 - Hard cap of 3 merge-blockers per PR. Zero style/naming/docstring comments. Completely silent on clean PRs.
 - Live demo (paste a diff or any public GitHub PR URL): https://gatediff.laplace-labs.com
-- GitHub Action (`uses: sukryu/gatediff@v0.1.0`): https://github.com/sukryu/gatediff
-- Example PR where it caught 3 blockers with 0 nits: https://github.com/sukryu/gatediff/pull/1
+- GitHub Action (`uses: Laplace-Labs-inc/gatediff@v0.1.0`): https://github.com/Laplace-Labs-inc/gatediff
+- Example PR where it caught 3 blockers with 0 nits: https://github.com/Laplace-Labs-inc/gatediff/pull/1
 
 Curious if other teams have hit the same alert fatigue with CodeRabbit/Greptile/Semgrep — and which blocker classes you'd want added next (e.g., deeper Go/Rust callgraph & race checks)?
 ```
@@ -57,9 +57,9 @@ So I built GateDiff — a zero-noise security & critical-bug PR auditor:
 - Hard cap: max 3 merge-blockers/PR
 - 0 style nits (silent on clean PRs)
 - <5ms Stage-1 deterministic gates ($0 API key) + optional Stage-2 LLM witness
-- Drop-in GitHub Action: `uses: sukryu/gatediff@v0.1.0`
+- Drop-in GitHub Action: `uses: Laplace-Labs-inc/gatediff@v0.1.0`
 
 Try it live on any public GitHub PR: https://gatediff.laplace-labs.com
-Repo: https://github.com/sukryu/gatediff
-Live demo PR: https://github.com/sukryu/gatediff/pull/1
+Repo: https://github.com/Laplace-Labs-inc/gatediff
+Live demo PR: https://github.com/Laplace-Labs-inc/gatediff/pull/1
 ```

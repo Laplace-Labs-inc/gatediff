@@ -32,7 +32,7 @@ jobs:
   gatediff:
     runs-on: ubuntu-latest
     steps:
-      - uses: sukryu/gatediff@v0.1.0
+      - uses: Laplace-Labs-inc/gatediff@v0.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # Optional: fail CI check when >=1 merge-blocker is verified
@@ -47,7 +47,7 @@ jobs:
 ## CLI Usage (Local / CI)
 
 ```bash
-go install github.com/sukryu/gatediff/cmd/gatediff@v0.1.0
+git clone https://github.com/Laplace-Labs-inc/gatediff.git && cd gatediff && go build -o gatediff ./cmd/gatediff
 
 # Scan any public GitHub PR directly
 gatediff --pr-url https://github.com/owner/repo/pull/123 --format markdown
