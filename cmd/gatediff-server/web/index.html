@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GateDiff — Zero-Noise Security & Critical-Bug PR Auditor</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #263248;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 64px; }
+    .nav {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding-bottom: 20px; border-bottom: 1px solid var(--border); margin-bottom: 32px;
+    }
+    .logo { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+    .nav-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+    .gh-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); font-weight: 700;
+    }
+    .gh-btn:hover { border-color: var(--accent); text-decoration: none; }
+    .pill {
+      display: inline-block; font-size: 12px; font-weight: 700; padding: 4px 10px;
+      border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .hero { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: center; margin-bottom: 32px; }
+    @media (max-width: 860px) { .hero, .cmp-grid, .arch-grid { grid-template-columns: 1fr !important; } }
+    h1 { font-size: clamp(28px, 4vw, 44px); line-height: 1.15; margin: 12px 0 14px; letter-spacing: -0.03em; }
+    h1 span { color: var(--accent); }
+    .lead { color: var(--muted); font-size: 16px; margin: 0 0 20px; }
+    .price-strip {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px;
+      font-size: 13px; color: #cbd5e1;
+    }
+    .price-strip span {
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 8px;
+    }
+    .cmp-grid, .arch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px;
+    }
+    .card.bad { border-color: rgba(239, 68, 68, 0.45); }
+    .card.good { border-color: rgba(16, 185, 129, 0.55); box-shadow: 0 0 24px rgba(16, 185, 129, 0.08); }
+    .tag-red { color: #fca5a5; font-size: 12px; font-weight: 800; }
+    .tag-green { color: #6ee7b7; font-size: 12px; font-weight: 800; }
+    .mini-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+    .mini-list li { padding: 5px 0; border-bottom: 1px dashed rgba(148,163,184,0.16); }
+    .mini-list li:last-child { border-bottom: none; }
+    .section-title { font-size: 20px; font-weight: 800; margin: 0 0 12px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button {
+      cursor: pointer; border-radius: 9px; font-weight: 700; font-size: 13px;
+      padding: 9px 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    button.primary:hover { filter: brightness(1.08); }
+    input, textarea {
+      width: 100%; background: #090e1a; color: var(--ink);
+      border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px;
+    }
+    textarea { min-height: 220px; resize: vertical; }
+    pre.yaml {
+      margin: 0; padding: 14px; border-radius: 10px; background: #020617;
+      border: 1px solid var(--border); overflow-x: auto; font-size: 12.5px; color: #e2e8f0;
+    }
+    .pr-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .pr-bar input { flex: 1; }
+    .stats-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0;
+      padding: 12px 14px; border-radius: 10px; background: #0f172a; border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .finding {
+      border: 1px solid var(--border); border-left: 4px solid var(--red);
+      border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; background: #0f172a;
+    }
+    .finding.HIGH { border-left-color: var(--amber); }
+    .finding-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .sev {
+      font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+      background: rgba(239,68,68,0.2); color: #fca5a5;
+    }
+    .sev.HIGH { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .code {
+      display: block; margin: 8px 0; padding: 8px 10px; border-radius: 7px;
+      background: #020617; color: #e2e8f0; font-family: ui-monospace, monospace; font-size: 12px;
+      overflow-x: auto;
+    }
+    .waitlist {
+      margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;
+    }
+    @media (max-width: 720px) { .waitlist { grid-template-columns: 1fr; } }
+    .msg { margin-top: 10px; font-size: 13px; font-weight: 700; }
+    .msg.ok { color: var(--green); }
+    .msg.err { color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <div class="logo">GateDiff <span class="pill">v0.1 · Zero-Noise PR Auditor</span></div>
+      <div class="nav-right">
+        <span>Open Source: <strong>$0</strong> · Pro Flat: <strong>$49/mo unlimited PRs</strong></span>
+        <a id="gh-link" class="gh-btn" href="https://github.com/sukryu/gatediff" target="_blank" rel="noopener noreferrer">GitHub Action (v0.1.0) →</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="pill">No $3/PR Tax · Max 3 Merge-Blockers · 0 Style Nits</span>
+        <h1>Stop muting your AI reviewer.<br /><span>Block real bugs, silence the slop.</span></h1>
+        <p class="lead">
+          CodeRabbit leaves walls of style nits. Greptile charges $1–$3 per review as AI coding PRs explode.
+          GateDiff uses deterministic security/bug gates + Stage-2 witness verification so your PR only gets pinged for real merge-blockers.
+        </p>
+        <div class="price-strip">
+          <span><strong>Stage 1:</strong> 12 deterministic gates (&lt;5ms, $0 API key)</span>
+          <span><strong>Hard Cap:</strong> Max 3 blockers / PR</span>
+          <span><strong>Zero Noise:</strong> Silent on clean PRs</span>
+        </div>
+      </div>
+
+      <div class="cmp-grid">
+        <div class="card bad">
+          <div class="tag-red">TYPICAL AI PR BOT · 19 COMMENTS</div>
+          <ul class="mini-list">
+            <li>Nit: Consider renaming <code>u</code> to <code>userObj</code></li>
+            <li>Nit: Add docstring to helper function</li>
+            <li>FP: <code>description</code> flagged as DES crypto</li>
+            <li>Nit: Prefer early return on line 42</li>
+            <li><em>...15 more comments devs immediately mute</em></li>
+          </ul>
+        </div>
+        <div class="card good">
+          <div class="tag-green">GATEDIFF · 2 VERIFIED BLOCKERS · 0 NITS</div>
+          <ul class="mini-list">
+            <li><strong>[CRITICAL] SEC-SQLI</strong> — <code>auth.go:42</code> interpolated SQL query</li>
+            <li><strong>[HIGH] SEC-AUTH-TIMING</strong> — <code>webhook.ts:19</code> non-constant-time HMAC <code>===</code></li>
+            <li style="color:#6ee7b7;"><strong>16 style nits suppressed automatically.</strong></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-bottom:22px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 class="section-title" style="margin:0;">Add to GitHub Actions in 30 Seconds ($0 Free)</h2>
+        <button type="button" id="btn-copy-action">Copy Workflow YAML</button>
+      </div>
+      <pre class="yaml" id="action-yaml">name: GateDiff Security Gate
+on: [pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  gatediff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: sukryu/gatediff@v0.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}</pre>
+    </section>
+
+    <section class="card" aria-label="Interactive Live PR Diff Auditor">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 class="section-title" style="margin:0;">Live PR Diff Auditor</h2>
+        <span style="font-size:12px; color:var(--muted);">Try a sample PR, paste any git diff, or scan any public GitHub PR URL</span>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="sample-go">Sample 1: Go Auth + SQLi + Leak</button>
+        <button type="button" id="sample-ts">Sample 2: TS Webhook Timing + XSS</button>
+        <button type="button" id="sample-rs">Sample 3: Rust Unwrap + Python Traversal</button>
+        <button type="button" id="sample-clean">Sample 4: Clean PR (Semgrep FP Immune)</button>
+      </div>
+
+      <div class="pr-bar">
+        <input id="pr-url" type="url" placeholder="https://github.com/owner/repo/pull/123 (public GitHub PR)" />
+        <button type="button" id="btn-scan-url">Fetch &amp; Scan PR</button>
+      </div>
+
+      <textarea id="diff-input" placeholder="Paste unified git diff here..."></textarea>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button type="button" class="primary" id="btn-scan">Run Zero-Noise GateDiff Scan</button>
+        <button type="button" id="btn-copy-md" disabled>Copy GitHub PR Markdown</button>
+      </div>
+
+      <div id="results-area" style="display:none;">
+        <div class="stats-bar" id="stats-bar"></div>
+        <div id="findings-list"></div>
+      </div>
+    </section>
+
+    <section class="arch-grid" style="margin-top:22px;">
+      <div class="card">
+        <span class="pill">Live Today · v0.1 Open Source ($0)</span>
+        <h3 style="margin:10px 0 8px;">Stage-1 Deterministic Gate + Optional LLM Witness</h3>
+        <ul class="mini-list">
+          <li>12 merge-blocker security &amp; bug gates across Go, TS/JS, Python, Rust (&lt;5ms)</li>
+          <li>Hard cap of 3 blockers/PR · 0 style nits · silent on clean PRs</li>
+          <li>Immune to classic regex false positives (<code>description</code>, <code>container.key</code>)</li>
+          <li>Bring your own OpenAI-compatible LLM (<code>GATEDIFF_LLM_URL</code>) for Stage-2 witness filtering</li>
+        </ul>
+      </div>
+      <div class="card good">
+        <span class="pill" style="color:#6ee7b7; border-color:rgba(16,185,129,0.45); background:rgba(16,185,129,0.12);">Pro Early Access · $49/mo Flat Unlimited PRs</span>
+        <h3 style="margin:10px 0 8px;">Deep Rust &amp; Go IR/CFG + Falsification + PoC &amp; Patch</h3>
+        <ul class="mini-list">
+          <li>Interprocedural IR / CFG / MiniSSA / DevirtCallGraph extraction for Rust &amp; Go</li>
+          <li>Domain-specific Falsification Probes that prove &amp; drop benign paths automatically</li>
+          <li>Executable PoC test synthesis (<code>go test</code> / <code>cargo test</code>) + minimal fix diff</li>
+          <li>Flat team pricing — zero per-PR tax even with 100+ AI-generated PRs/day</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:22px;">
+      <h2 class="section-title">Join GateDiff Pro Early Access ($49/mo Flat Founder Lock)</h2>
+      <p style="margin:0 0 12px; font-size:14px; color:var(--muted);">
+        Want deep Rust/Go CFG + PoC verification on private repos with zero per-review tax? Drop your email and repo stack below.
+      </p>
+      <form id="waitlist-form" class="waitlist">
+        <input id="wl-email" type="email" required placeholder="Work email (e.g. dev@company.com)" />
+        <input id="wl-org" type="text" placeholder="GitHub org / stack (e.g. Rust + Go, 10 devs)" />
+        <button type="submit" class="primary">Lock $49/mo Early Access</button>
+      </form>
+      <div id="wl-msg" class="msg"></div>
+    </section>
+  </div>
+
+  <script>
+    const SAMPLES = {
+      go: `diff --git a/internal/auth/handler.go b/internal/auth/handler.go
+--- a/internal/auth/handler.go
++++ b/internal/auth/handler.go
+@@ -36,6 +36,20 @@ func HandleLogin(db *sql.DB, w http.ResponseWriter, r *http.Request) {
++    user := r.URL.Query().Get("user")
++    query := fmt.Sprintf("SELECT id, role FROM users WHERE email = '%s'", user)
++    rows, err := db.Query(query)
++    if err != nil {
++        return
++    }
++    token := r.Header.Get("X-Webhook-Signature")
++    if token == expectedSecret {
++        _ = db.Exec("UPDATE users SET last_login = NOW() WHERE email = $1", user)
++    }
++    var description = "standard login handler"
++    log.Println(description)
+ }`,
+      ts: `diff --git a/src/checkout/webhook.ts b/src/checkout/webhook.ts
+--- a/src/checkout/webhook.ts
++++ b/src/checkout/webhook.ts
+@@ -12,6 +12,15 @@ export function handleStripeWebhook(req: Request, expectedSig: string) {
++  const sig = req.headers.get("stripe-signature") || "";
++  if (sig === expectedSig) {
++    return { ok: true };
++  }
++  const bannerHtml = req.query.banner as string;
++  document.getElementById("notice")!.innerHTML = bannerHtml;
++  const liveKey = "sk-proj-1234567890abcdef1234567890abcdef";
++  return { ok: false, liveKey };
+ }`,
+      rs: `diff --git a/src/transfer.rs b/src/transfer.rs
+--- a/src/transfer.rs
++++ b/src/transfer.rs
+@@ -20,4 +20,10 @@ pub fn process_transfer(req_amount: Option<u64>) -> u32 {
++    let amount = req_amount.unwrap();
++    let truncated = amount as u32;
++    truncated
+ }
+diff --git a/api/upload.py b/api/upload.py
+--- a/api/upload.py
++++ b/api/upload.py
+@@ -8,4 +8,9 @@ def download_file(request):
++    filename = request.args.get("file")
++    target = os.path.join("/var/data/uploads", filename)
++    return open(target, "rb").read()`,
+      clean: `diff --git a/internal/config/meta.go b/internal/config/meta.go
+--- a/internal/config/meta.go
++++ b/internal/config/meta.go
+@@ -10,4 +10,12 @@ func DescribeContainer(container KeyMeta) string {
++    // Typical scanners false-positive on "description" (DES) or "container.key" (Private Key)
++    description := "healthy production service"
++    if container.key != "" && hmac.Equal([]byte(sig), []byte(expected)) {
++        return description + ":" + container.key
++    }
++    return description
+ }`
+    };
+
+    function track(ev) {
+      fetch("/api/event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: ev }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+
+    let lastMarkdown = "";
+    const diffInput = document.getElementById("diff-input");
+    const prUrlInput = document.getElementById("pr-url");
+    const resultsArea = document.getElementById("results-area");
+    const statsBar = document.getElementById("stats-bar");
+    const findingsList = document.getElementById("findings-list");
+    const copyBtn = document.getElementById("btn-copy-md");
+
+    diffInput.value = SAMPLES.go;
+
+    document.getElementById("gh-link").onclick = () => track("github_click");
+    document.getElementById("btn-copy-action").onclick = async () => {
+      await navigator.clipboard.writeText(document.getElementById("action-yaml").textContent);
+      track("action_copy");
+      const b = document.getElementById("btn-copy-action");
+      b.textContent = "Copied YAML!";
+      setTimeout(() => { b.textContent = "Copy Workflow YAML"; }, 1800);
+    };
+    document.getElementById("sample-go").onclick = () => { track("sample_click"); diffInput.value = SAMPLES.go; prUrlInput.value = ""; runScan(false); };
+    document.getElementById("sample-ts").onclick = () => { track("sample_click"); diffInput.value = SAMPLES.ts; prUrlInput.value = ""; runScan(false); };
+    document.getElementById("sample-rs").onclick = () => { track("sample_click"); diffInput.value = SAMPLES.rs; prUrlInput.value = ""; runScan(false); };
+    document.getElementById("sample-clean").onclick = () => { track("sample_click"); diffInput.value = SAMPLES.clean; prUrlInput.value = ""; runScan(false); };
+    document.getElementById("btn-scan").onclick = () => runScan(false);
+    document.getElementById("btn-scan-url").onclick = () => runScan(true);
+
+    copyBtn.onclick = async () => {
+      if (!lastMarkdown) return;
+      await navigator.clipboard.writeText(lastMarkdown);
+      track("copy_md");
+      copyBtn.textContent = "Copied PR Markdown!";
+      setTimeout(() => { copyBtn.textContent = "Copy GitHub PR Markdown"; }, 1800);
+    };
+
+    async function runScan(useUrl) {
+      const payload = useUrl ? { pr_url: prUrlInput.value.trim() } : { diff: diffInput.value };
+      statsBar.textContent = "Scanning...";
+      resultsArea.style.display = "block";
+      findingsList.innerHTML = "";
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statsBar.innerHTML = `<span style="color:var(--red);font-weight:700;">Error: ${escapeHtml(data.error || "scan failed")}</span>`;
+          return;
+        }
+        lastMarkdown = data.markdown || "";
+        copyBtn.disabled = !lastMarkdown;
+        const verdictColor = data.verdict === "BLOCK_MERGE" ? "var(--red)" : "var(--green)";
+        statsBar.innerHTML = `
+          <span>Verdict: <strong style="color:${verdictColor}">${escapeHtml(data.verdict)}</strong></span>
+          <span>Blockers: <strong>${data.findings.length}</strong> / max 3</span>
+          <span>Style nits posted: <strong style="color:var(--green)">0</strong> (~${data.suppressed_nits_count} suppressed)</span>
+          <span>Files: <strong>${data.files_scanned}</strong> (+${data.added_lines_scanned} lines)</span>
+          <span>Latency: <strong>${data.latency_ms}ms</strong></span>
+        `;
+        if (data.findings.length === 0) {
+          findingsList.innerHTML = `<div class="card good"><strong style="color:var(--green);">PASS_CLEAN — 0 merge-blocker bugs detected.</strong><p style="margin:6px 0 0;color:var(--muted);font-size:13px;">Zero comments would be posted to GitHub. No style nits, no false positives.</p></div>`;
+          return;
+        }
+        findingsList.innerHTML = data.findings.map((f, idx) => `
+          <div class="finding ${escapeHtml(f.severity)}">
+            <div class="finding-head">
+              <strong>${idx + 1}. ${escapeHtml(f.title)}</strong>
+              <div>
+                <span class="sev ${escapeHtml(f.severity)}">${escapeHtml(f.severity)}</span>
+                <span class="pill" style="margin-left:6px;">${escapeHtml(f.rule_id)} · ${escapeHtml(f.file)}:${f.line}</span>
+              </div>
+            </div>
+            <code class="code">${escapeHtml(f.code_snippet)}</code>
+            <div style="font-size:13px; color:#cbd5e1; margin-bottom:6px;"><strong>Why blocker:</strong> ${escapeHtml(f.why_blocker)}</div>
+            <div style="font-size:13px; color:#6ee7b7;"><strong>Fix:</strong> ${escapeHtml(f.fix_suggestion)}</div>
+          </div>
+        `).join("");
+      } catch (err) {
+        statsBar.innerHTML = `<span style="color:var(--red);">Network error: ${escapeHtml(String(err))}</span>`;
+      }
+    }
+
+    document.getElementById("waitlist-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("wl-msg");
+      msg.className = "msg";
+      msg.textContent = "Submitting...";
+      const res = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("wl-email").value,
+          org: document.getElementById("wl-org").value,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        msg.className = "msg ok";
+        msg.textContent = data.message;
+        document.getElementById("wl-email").value = "";
+        document.getElementById("wl-org").value = "";
+      } else {
+        msg.className = "msg err";
+        msg.textContent = data.error || "Failed";
+      }
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    runScan(false);
+  </script>
+</body>
+</html>

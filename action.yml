@@ -1,0 +1,68 @@
+name: "GateDiff — Zero-Noise Security & Critical-Bug PR Auditor"
+description: "Posts at most 3 verified merge-blocker security/logic findings per PR. Zero style nits, silent on clean PRs."
+inputs:
+  github-token:
+    description: "GitHub token with pull-requests:write permission"
+    required: true
+  llm-url:
+    description: "Optional OpenAI-compatible Stage-2 LLM witness URL"
+    required: false
+    default: ""
+  llm-key:
+    description: "Optional API key for Stage-2 LLM witness"
+    required: false
+    default: ""
+  fail-on-blocker:
+    description: "Fail the workflow check when >=1 merge-blocker is verified (default: false for smooth trial)"
+    required: false
+    default: "false"
+
+outputs:
+  blockers:
+    description: "Number of verified merge-blockers found (0..3)"
+    value: ${{ steps.scan.outputs.blockers }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.24"
+
+    - name: Build GateDiff CLI
+      shell: bash
+      run: |
+        cd "${{ github.action_path }}"
+        go build -o /tmp/gatediff ./cmd/gatediff
+
+    - name: Run GateDiff on Pull Request Diff
+      id: scan
+      shell: bash
+      env:
+        GATEDIFF_LLM_URL: ${{ inputs.llm-url }}
+        GATEDIFF_LLM_KEY: ${{ inputs.llm-key }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        PR_NUM="${{ github.event.pull_request.number }}"
+        REPO="${{ github.repository }}"
+        if [ -n "$PR_NUM" ] && command -v gh >/dev/null 2>&1; then
+          gh pr diff "$PR_NUM" --repo "$REPO" > /tmp/pr.diff || git diff "origin/${{ github.base_ref }}...HEAD" > /tmp/pr.diff
+        else
+          git diff "origin/${{ github.base_ref }}...HEAD" > /tmp/pr.diff
+        fi
+        /tmp/gatediff --diff /tmp/pr.diff --format json > /tmp/gatediff.json
+        /tmp/gatediff --diff /tmp/pr.diff --format markdown > /tmp/gatediff.md
+        BLOCKERS=$(python3 -c 'import json; d=json.load(open("/tmp/gatediff.json")); print(len(d.get("findings", [])))')
+        echo "blockers=${BLOCKERS}" >> "$GITHUB_OUTPUT"
+        cat /tmp/gatediff.md
+        if [ "$BLOCKERS" -gt 0 ]; then
+          if [ -n "$PR_NUM" ]; then
+            gh pr comment "$PR_NUM" --repo "$REPO" --body-file /tmp/gatediff.md
+          fi
+          if [ "${{ inputs.fail-on-blocker }}" = "true" ]; then
+            exit 1
+          fi
+        else
+          echo "GateDiff PASS: 0 merge-blockers found (0 comments posted — zero noise)."
+        fi
