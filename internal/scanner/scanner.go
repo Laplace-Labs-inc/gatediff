@@ -167,8 +167,11 @@ func evaluateLine(f diff.FileDiff, al diff.AddedLine, ctxText, hunkText string) 
 		})
 	}
 
-	// 1. SEC-SQLI (inline or multi-line query := fmt.Sprintf("SELECT ...") followed by db.Query/Exec)
-	if reSQLCall.MatchString(line) && (reSQLDyn.MatchString(line) || reSQLDyn.MatchString(ctxText)) && (reSQLKw.MatchString(line) || reSQLKw.MatchString(ctxText)) {
+	// 1. SEC-SQLI (inline or multi-line query := fmt.Sprintf("SELECT ...") followed by db.Query/Exec; never flag URL.Query() or parameterized $1/? queries)
+	isParameterizedSQL := strings.Contains(line, "$1") || strings.Contains(line, "?")
+	if reSQLCall.MatchString(line) && !strings.Contains(line, ".URL.Query(") && !isParameterizedSQL &&
+		(reSQLDyn.MatchString(line) || reSQLDyn.MatchString(ctxText)) &&
+		(reSQLKw.MatchString(line) || reSQLKw.MatchString(ctxText)) {
 		add("SEC-SQLI", "CRITICAL", "HIGH",
 			"SQL Injection via dynamic query interpolation",
 			"User-controlled values concatenated or formatted into SQL allow arbitrary query execution and data exfiltration.",
