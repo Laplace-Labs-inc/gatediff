@@ -19,7 +19,7 @@ GateDiff takes the opposite approach:
 
 You can try it immediately on any public GitHub PR URL at https://gatediff.laplace-labs.com or drop the open-source GitHub Action into any repo in 30 seconds:
 - Repo: https://github.com/sukryu/gatediff
-- Live dogfood PR showing GateDiff commenting on a vulnerable Go PR: [LIVE_DEMO_PR_URL]
+- Live dogfood PR showing GateDiff commenting on a vulnerable Go PR: https://github.com/sukryu/gatediff/pull/1
 
 I'm also working on wiring my deeper Rust & Go interprocedural IR/CFG/MiniSSA + falsification-probe + PoC/patch engine into a Pro tier if there's real demand. Brutally honest feedback welcome — what false positives or missing blocker rules would make you actually keep this enabled in CI?
 ```
@@ -40,7 +40,7 @@ So I built an open-source, zero-noise alternative called GateDiff:
 - Hard cap of 3 merge-blockers per PR. Zero style/naming/docstring comments. Completely silent on clean PRs.
 - Live demo (paste a diff or any public GitHub PR URL): https://gatediff.laplace-labs.com
 - GitHub Action (`uses: sukryu/gatediff@v0.1.0`): https://github.com/sukryu/gatediff
-- Example PR where it caught 3 blockers with 0 nits: [LIVE_DEMO_PR_URL]
+- Example PR where it caught 3 blockers with 0 nits: https://github.com/sukryu/gatediff/pull/1
 
 Curious if other teams have hit the same alert fatigue with CodeRabbit/Greptile/Semgrep — and which blocker classes you'd want added next (e.g., deeper Go/Rust callgraph & race checks)?
 ```
@@ -61,5 +61,5 @@ So I built GateDiff — a zero-noise security & critical-bug PR auditor:
 
 Try it live on any public GitHub PR: https://gatediff.laplace-labs.com
 Repo: https://github.com/sukryu/gatediff
-Live demo PR: [LIVE_DEMO_PR_URL]
+Live demo PR: https://github.com/sukryu/gatediff/pull/1
 ```
