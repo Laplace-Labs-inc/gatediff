@@ -72,7 +72,7 @@ var (
 	reTLSInsecure = regexp.MustCompile(`(InsecureSkipVerify\s*:\s*true|verify\s*=\s*False|rejectUnauthorized\s*:\s*false)`)
 
 	// 8. BUG-ERR-SWALLOW
-	reErrSwallow = regexp.MustCompile(`(_\s*=\s*(?:db|tx|conn|store|auth|stmt)\.[A-Za-z0-9_]+\(|except(?:\s+Exception)?\s*:\s*pass\b|catch\s*\([^)]*\)\s*\{\s*\})`)
+	reErrSwallow = regexp.MustCompile(`((?:_\s*,\s*)?_\s*=\s*(?:db|tx|conn|store|auth|stmt)\.[A-Za-z0-9_]+\(|except(?:\s+Exception)?\s*:\s*pass\b|catch\s*\([^)]*\)\s*\{\s*\})`)
 
 	// 9. BUG-RESOURCE-LEAK
 	reResOpen  = regexp.MustCompile(`\b(resp|res|rows)\s*,\s*err\s*:?=\s*(?:http\.Get|http\.Post|client\.Do|db\.Query|tx\.Query|s\.db\.Query)\s*\(`)
@@ -167,8 +167,8 @@ func evaluateLine(f diff.FileDiff, al diff.AddedLine, ctxText, hunkText string) 
 		})
 	}
 
-	// 1. SEC-SQLI
-	if reSQLCall.MatchString(line) && reSQLDyn.MatchString(line) && (reSQLKw.MatchString(line) || reSQLKw.MatchString(ctxText)) {
+	// 1. SEC-SQLI (inline or multi-line query := fmt.Sprintf("SELECT ...") followed by db.Query/Exec)
+	if reSQLCall.MatchString(line) && (reSQLDyn.MatchString(line) || reSQLDyn.MatchString(ctxText)) && (reSQLKw.MatchString(line) || reSQLKw.MatchString(ctxText)) {
 		add("SEC-SQLI", "CRITICAL", "HIGH",
 			"SQL Injection via dynamic query interpolation",
 			"User-controlled values concatenated or formatted into SQL allow arbitrary query execution and data exfiltration.",
