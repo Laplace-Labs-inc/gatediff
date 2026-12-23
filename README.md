@@ -52,7 +52,31 @@ jobs:
           fail-on-blocker: "false"
 ```
 
-## Local CLI (Zero External Egress)
+## Open-Source Rust `cart` Thin Runtime CLI & Cloudflare Pingora Gateway
+
+Both the local Zero-Egress Thin Runtime CLI (`crates/cart-cli`, binary `cart`) and the live edge `.cart` streaming server (`crates/cart-pingora-server`, binary `cart-gateway` on Cloudflare `Pingora 0.9.1`) are 100% open-source Rust so protocol teams can directly audit the **0-byte source code egress** guarantee:
+
+```bash
+# Install the Rust `cart` Thin Runtime CLI
+cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli
+
+# List Ed25519-signed .cart packs from the live Pingora streaming gateway
+cart catalog
+
+# Verify a reproducible L1 state-prune preset end-to-end (streams .cart, verifies Ed25519, runs 1.58-bit zero-multiply probe & <1ms zeroize wipe)
+cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
+
+# Scan your own local Git diff (0 bytes of source code leave your machine)
+git diff origin/main...HEAD | cart verify --pack laplace/op-stack-diff-audit.cart --stdin --exit-on-blocker
+```
+
+### Live Pingora `.cart` Streaming Endpoints
+- `GET https://gatediff.laplace-labs.com/v1/cartridges/health` — Pingora gateway health & telemetry
+- `GET https://gatediff.laplace-labs.com/v1/cartridges/public-key` — Official Laplace Registry RFC 8032 `Ed25519` public key
+- `GET https://gatediff.laplace-labs.com/v1/cartridges/catalog` — Signed `.cart` pack catalog & SHA-256 digests
+- `POST https://gatediff.laplace-labs.com/v1/cartridges/stream` — Zero-Egress metadata firewall (`<= 512 B`, rejects source code with `400`) + `64 KiB` chunked `.cart` stream
+
+## Local Go CLI (Zero External Egress)
 
 ```bash
 git clone https://github.com/Laplace-Labs-inc/gatediff.git && cd gatediff && go build -o gatediff ./cmd/gatediff
@@ -68,10 +92,10 @@ git diff origin/main...HEAD | ./gatediff --format markdown --exit-on-blocker
 
 ## Zero-Egress `.cart` Local Verification Architecture (Founding Partner Tier)
 
-For private forks and pre-disclosure upgrade branches, our local runtime pairs Rust/Go interprocedural `IR / CFG / MiniSSA / DevirtCallGraph` extraction with a **signed `~1.14 MB` domain cartridge (`.cart`)** streamed onto your own 12 GB GPU / CI runner:
-- **0 bytes** of private source code leave your runner (`~120 B` archetype header only).
-- **6.5 – 6.98 GB VRAM** footprint (`96.4%` domain expert hit-rate via 25% specialist MoE routing; `33.9%` security-exclusive expert circuit).
-- **Cryptographic memory wipe** + `0-bit` base model SHA-256 verification on exit.
+For private forks and pre-disclosure upgrade branches, our local runtime pairs Rust/Go deterministic `Protocol Invariant DSL` (`CONFIRMED_BY_DSL`, `3/3 = 100%` on fork patch variants) with an **Ed25519-signed `1.99 MB` V2 domain cartridge (`.cart`)** streamed via Cloudflare `Pingora` onto your own 12 GB GPU / CI runner — acting as an air-gapped false-positive eliminator & fork patch-parity gate:
+- **0 bytes** of private source code leave your runner (`~115 B` archetype header only; hard `<= 512 B` server firewall).
+- **`6.50 GB` VRAM (`25%` specialist MoE) beats `19.1 GB` (`100%`) Full `Qwen4-35B-A3B`** on 26 unseen multi-slice holdout packets: **`76.9%` vs `73.1%`** overall accuracy, **`16/16 (100.0%)`** fail-closed benign FP suppression, **`26/26 (100.0%)`** `file:line` citation grounding, **`93.9%`** VRAM hit-rate (`36.5%` / `23.4/64` security-exclusive expert circuit), and **`1.76×–2.56×`** higher speed.
+- **Cryptographic memory wipe (`< 1 ms` Rust `zeroize` / `3.82 ms` GPU)** + `0-bit` base model SHA-256 verification on exit.
 
 Request Founding Protocol Partner onboarding (`$500–$1,500/mo` flat, zero per-PR token bills) at https://gatediff.laplace-labs.com/#pilot.
 

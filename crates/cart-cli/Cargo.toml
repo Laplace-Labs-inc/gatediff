@@ -1,0 +1,21 @@
+[package]
+name = "cart-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Open-source Zero-Egress Thin Runtime CLI (cart) for Laplace Registry signed .cart verification"
+
+[[bin]]
+name = "cart"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+cart-core = { path = "../cart-core" }
+clap.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true

@@ -358,23 +358,23 @@
       <div class="sec-head">
         <div>
           <h2>2. Zero-Egress Local Verification Gateway (<code>.cart</code> Architecture)</h2>
-          <p>Protocol teams cannot upload unpublished hardfork branches or private bridge PRs to third-party cloud LLM APIs. Our runtime streams only a signed <code>~1.1 MB</code> domain cartridge onto your own runner.</p>
+          <p>Protocol teams cannot upload unpublished hardfork branches or private bridge PRs to third-party cloud LLM APIs. Our Cloudflare <code>Pingora</code> edge streams only an Ed25519-signed <code>1.99 MB</code> domain cartridge onto your own runner — acting as an air-gapped false-positive eliminator &amp; fork patch-parity gate.</p>
         </div>
       </div>
 
       <div class="two-col">
         <div class="card">
-          <h3>Empirically Measured Local Hardware Envelope</h3>
+          <h3>Empirically Measured V2 Local Hardware Envelope</h3>
           <p style="margin:0;color:var(--muted);font-size:13.5px;">
-            Measured on consumer 12 GB GPU hardware (<code>RTX 5070 Ti Laptop 12GB</code>, Apache-2.0 <code>Qwen4-35B-A3B</code> base core + deterministic AST/CFG/MiniSSA pre-filter):
+            Measured on consumer 12 GB GPU hardware (<code>RTX 5070 Ti Laptop 12GB</code>, Apache-2.0 <code>Qwen4-35B-A3B</code> base core + deterministic AST/CFG/MiniSSA pre-filter, 26 unseen Multi-Slice Holdout packets):
           </p>
           <ul class="spec-list">
-            <li><span class="spec-k">Signed <code>.cart</code> payload (`.prof` + `1.58-bit` chip + `DSL`)</span><span class="spec-v">1.14 MB</span></li>
-            <li><span class="spec-k">Outbound client request (archetype header only)</span><span class="spec-v">~120 B (0 B source)</span></li>
-            <li><span class="spec-k">Resident GPU footprint (25% specialist MoE routing)</span><span class="spec-v">6.5 – 6.98 GB VRAM</span></li>
-            <li><span class="spec-k">Domain expert VRAM hit-rate (vs 79.7% generic coding)</span><span class="spec-v">96.4%</span></li>
-            <li><span class="spec-k">Downstream variant fixtures (V1–V3) &amp; citation grounding</span><span class="spec-v">3/3 (100%) · G3 100%</span></li>
-            <li><span class="spec-k">Post-job memory wipe &amp; base SHA-256 verification</span><span class="spec-v">0-bit drift verified</span></li>
+            <li><span class="spec-k">Signed V2 <code>.cart</code> payload (`.prof` + `1.58-bit` rank-16 + `DSL`)</span><span class="spec-v">1.99 MB (Ed25519)</span></li>
+            <li><span class="spec-k">Outbound client request (archetype header only)</span><span class="spec-v">~115 B (0 B source)</span></li>
+            <li><span class="spec-k">Resident GPU footprint (25% specialist MoE vs 19.1 GB Full 35B)</span><span class="spec-v">6.50 GB VRAM</span></li>
+            <li><span class="spec-k">25% V2 <code>.cart</code> vs 100% Full 35B accuracy &amp; VRAM hit-rate</span><span class="spec-v">76.9% vs 73.1% · 93.9% hit</span></li>
+            <li><span class="spec-k">Fail-closed benign FP suppression &amp; <code>file:line</code> grounding</span><span class="spec-v">16/16 (100%) · G3 26/26 (100%)</span></li>
+            <li><span class="spec-k">Downstream fork variants (V1–V3) &amp; post-job <code>zeroize</code> wipe</span><span class="spec-v">3/3 (100%) · &lt;1 ms Rust / 3.8 ms GPU</span></li>
           </ul>
         </div>
 
@@ -383,16 +383,15 @@
           <p style="margin:0;color:var(--muted);font-size:13.5px;">
             The thin verifier CLI &amp; GitHub Action are open source so security teams can audit zero-egress behavior directly. Private fork cartridges stream on demand with cryptographic signature checks.
           </p>
-          <pre class="codeblock" id="cartSnippet"># 1) Run deterministic differential gate locally on any release diff
-git diff origin/main...HEAD | gatediff --stdin
+          <pre class="codeblock" id="cartSnippet"># 1) Install open-source Rust Zero-Egress Thin Runtime CLI (`cart`)
+cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli
 
-# 2) GitHub Actions (zero external code egress, Go stdlib binary)
-- uses: Laplace-Labs-inc/gatediff@v0.1.0
-  with:
-    github-token: ${{ secrets.GITHUB_TOKEN }}
+# 2) Inspect live Ed25519-signed .cart catalog (served via Cloudflare Pingora)
+cart catalog
 
-# 3) Private fork signed .cart lease (Founding Partner runners)
-cart verify --pack laplace/op-stack-diff-audit.cart --diff origin/main..HEAD</pre>
+# 3) Stream signed .cart (~1.99 MB), verify locally (0 B source egress), &amp; wipe RAM (&lt;1 ms)
+cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
+git diff origin/main...HEAD | cart verify --pack laplace/op-stack-diff-audit.cart --stdin</pre>
           <div style="margin-top:10px;">
             <button class="btn-secondary" onclick="copyText(document.getElementById('cartSnippet').textContent, 'cart_cmd_copy', 'Copied CLI &amp; Action snippet')">Copy CLI / CI Snippet</button>
             <a class="btn-secondary" style="text-decoration:none;margin-left:6px;" href="https://github.com/Laplace-Labs-inc/gatediff/pull/1" target="_blank" rel="noopener">View Live Dogfood PR #1 ↗</a>
@@ -514,6 +513,7 @@ cart verify --pack laplace/op-stack-diff-audit.cart --diff origin/main..HEAD</pr
     <div><strong>Laplace Labs Inc.</strong> — GateDiff &amp; Live Protocol Integrity Registry</div>
     <div class="mono">
       <a href="/api/registry" target="_blank" rel="noopener">/api/registry</a> ·
+      <a href="/v1/cartridges/catalog" target="_blank" rel="noopener">/v1/cartridges/catalog</a> ·
       <a href="/api/badge/paradigmxyz/reth.svg" target="_blank" rel="noopener">/api/badge/{owner}/{repo}.svg</a> ·
       <a href="https://github.com/Laplace-Labs-inc/gatediff" target="_blank" rel="noopener">Laplace-Labs-inc/gatediff</a>
     </div>
@@ -616,7 +616,7 @@ cart verify --pack laplace/op-stack-diff-audit.cart --diff origin/main..HEAD</pr
 
       tbody.innerHTML = filtered.map(e => {
         const badgeMd = `![Laplace Registry](https://gatediff.laplace-labs.com/api/badge/${e.repo}.svg)`;
-        const cartCmd = `cart verify --pack ${e.cartridge_id} --repo ${e.repo}`;
+        const cartCmd = `git diff origin/main...HEAD | cart verify --pack ${e.cartridge_id} --repo ${e.repo} --stdin`;
         const manifestLink = e.manifest_url
           ? ` <a class="mono" style="font-size:11px;" href="${esc(e.manifest_url)}" target="_blank" rel="noopener">[${esc(e.manifest_file)}]</a>`
           : "";

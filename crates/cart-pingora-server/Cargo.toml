@@ -1,0 +1,26 @@
+[package]
+name = "cart-pingora-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cloudflare Pingora edge gateway and zero-egress chunked .cart streaming server"
+
+[[bin]]
+name = "cart-gateway"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+cart-core = { path = "../cart-core" }
+hex.workspace = true
+http.workspace = true
+pingora-core.workspace = true
+pingora-error.workspace = true
+pingora-http.workspace = true
+pingora-proxy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "cart-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-Egress .cart (CART01) wire format, RFC 8032 Ed25519 verification, 1.60 bpw 1.58-bit zero-multiply ternary kernel, Protocol DSL analyzer, and Cryptographic Amnesia guard"
+
+[dependencies]
+anyhow.workspace = true
+ed25519-dalek.workspace = true
+flate2.workspace = true
+hex.workspace = true
+hmac.workspace = true
+rand.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
