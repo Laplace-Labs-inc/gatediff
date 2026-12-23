@@ -27,7 +27,7 @@ PROTOCOLS: list[dict[str, Any]] = [
     {"repo": "paradigmxyz/reth", "name": "Reth", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "upstream_baseline", "stack": "Rust EL Client", "manifest_paths": ["Cargo.toml"], "cartridge_id": "laplace/reth-state-consensus.cart"},
     {"repo": "ethereum-optimism/optimism", "name": "Optimism (OP Stack)", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "upstream_baseline", "stack": "Go + Rust Rollup", "manifest_paths": ["go.mod", "Cargo.toml"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
     {"repo": "ethereum-optimism/op-geth", "name": "OP-Geth", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "upstream_baseline", "stack": "Go EL Client", "manifest_paths": ["go.mod"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
-    {"repo": "base/op-geth", "name": "Base (op-geth)", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "downstream_fork", "upstream_ref": "ethereum-optimism/op-geth", "stack": "OP Stack Fork (Go)", "manifest_paths": ["go.mod"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
+    {"repo": "base/base", "name": "Base (op-reth / base)", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "downstream_fork", "upstream_ref": "paradigmxyz/reth", "stack": "OP Stack Rust Client", "manifest_paths": ["Cargo.toml"], "cartridge_id": "laplace/reth-state-consensus.cart"},
     {"repo": "celo-org/op-geth", "name": "Celo (op-geth)", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "downstream_fork", "upstream_ref": "ethereum-optimism/op-geth", "stack": "OP Stack Fork (Go)", "manifest_paths": ["go.mod"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
     {"repo": "mantle-xyz/mantle-v2", "name": "Mantle v2", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "downstream_fork", "upstream_ref": "ethereum-optimism/optimism", "stack": "OP Stack Fork (Go)", "manifest_paths": ["go.mod", "op-node/go.mod"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
     {"repo": "OffchainLabs/nitro", "name": "Arbitrum Nitro", "cluster": "op-rollups", "cluster_label": "OP Stack & Rollups", "role": "upstream_baseline", "stack": "Go + Rust Rollup", "manifest_paths": ["go.mod"], "cartridge_id": "laplace/op-stack-diff-audit.cart"},
@@ -106,9 +106,25 @@ def parse_go_mod(text: str) -> dict[str, Any]:
             pins[k] = m.group(1)
 
     custom_replaces = []
-    for mod in ("github.com/cosmos/cosmos-sdk", "github.com/cometbft/cometbft", "github.com/ethereum/go-ethereum"):
+    watch_mods = (
+        "github.com/ethereum/go-ethereum",
+        "github.com/cosmos/cosmos-sdk",
+        "cosmossdk.io/api",
+        "cosmossdk.io/store",
+        "github.com/cometbft/cometbft",
+        "github.com/cosmos/ibc-go/v8",
+        "github.com/cosmos/ibc-go/v10",
+        "github.com/cosmos/ibc-go/v11",
+    )
+    for mod in watch_mods:
         if mod in replaces:
-            custom_replaces.append(f"{mod.split('/')[-1]} => {replaces[mod]}")
+            tgt = replaces[mod].replace("github.com/", "")
+            short_mod = mod.split("/")[-1]
+            if short_mod.startswith("v") and len(mod.split("/")) >= 2:
+                short_mod = "/".join(mod.split("/")[-2:])
+            elif mod.startswith("cosmossdk.io/"):
+                short_mod = mod
+            custom_replaces.append(f"{short_mod} => {tgt}")
 
     if pins:
         out["pins"] = pins
@@ -127,10 +143,13 @@ def parse_cargo_toml(text: str) -> dict[str, Any]:
         out["edition"] = m_ed.group(1)
 
     pins: dict[str, str] = {}
-    for crate in ("revm", "alloy-primitives", "alloy-consensus", "wasmtime", "libp2p", "reth-primitives"):
+    for crate in ("revm", "alloy-primitives", "alloy-consensus", "wasmtime", "libp2p", "reth-primitives", "reth-optimism-node", "op-alloy-consensus"):
         m = re.search(rf'^{re.escape(crate)}\s*=\s*(?:"([^"]+)"|\{{[^}}]*version\s*=\s*"([^"]+)")', text, re.MULTILINE)
         if m:
             pins[crate] = m.group(1) or m.group(2)
+    m_reth_git = re.search(r'git\s*=\s*"https://github\.com/paradigmxyz/reth(?:\.git)?"[^}\n]*(?:rev|tag)\s*=\s*"([^"]+)"', text)
+    if m_reth_git:
+        pins["reth-git"] = m_reth_git.group(1)[:12]
     if pins:
         out["pins"] = pins
     return out
@@ -258,7 +277,7 @@ def classify_entries(entries: list[dict[str, Any]]) -> dict[str, str]:
             if comet_v and comet_up_v and (comet_v[0], comet_v[1]) < (comet_up_v[0], comet_up_v[1]):
                 drift_reasons.append(f"cometbft {comet_pin} (upstream {upstream_cometbft})")
             if replaces:
-                drift_reasons.append("custom replace fork")
+                drift_reasons.append(replaces[0])
 
             if drift_reasons:
                 e["parity_status"] = "PIN_DRIFT_OBSERVED"
@@ -291,15 +310,23 @@ def classify_entries(entries: list[dict[str, Any]]) -> dict[str, str]:
                 e["parity_status"] = "CUSTOM_FORK_TRACKED"
                 e["pin_summary"] = " · ".join(parts) if parts else f"Branch `{e['default_branch']}` · HEAD {e['head_sha']}"
         else:  # bridge_protocol
-            parts = []
-            if mi.get("rust_version"):
-                parts.append(f"rustc {mi['rust_version']}")
-            if mi.get("go_version"):
-                parts.append(f"go {mi['go_version']}")
-            for k, v in list(pins.items())[:2]:
-                parts.append(f"{k} {v}")
-            e["parity_status"] = "RELEASE_PARITY" if age_days <= 30 else "CUSTOM_FORK_TRACKED"
-            e["pin_summary"] = " · ".join(parts) if parts else f"Bridge HEAD {e['head_sha']}"
+            sdk_pin = pins.get("cosmos_sdk", "")
+            tm_pin = pins.get("tendermint", "")
+            sdk_v = parse_semver_tuple(sdk_pin)
+            if sdk_v and sdk_up_v and (sdk_v[0], sdk_v[1]) < (sdk_up_v[0], sdk_up_v[1]):
+                e["parity_status"] = "PIN_DRIFT_OBSERVED"
+                extra = f" · tendermint {tm_pin}" if tm_pin else ""
+                e["pin_summary"] = f"cosmos-sdk {sdk_pin} (upstream {upstream_cosmos_sdk}){extra}"
+            else:
+                parts = []
+                if mi.get("rust_version"):
+                    parts.append(f"rustc {mi['rust_version']}")
+                if mi.get("go_version"):
+                    parts.append(f"go {mi['go_version']}")
+                for k, v in list(pins.items())[:2]:
+                    parts.append(f"{k} {v}")
+                e["parity_status"] = "RELEASE_PARITY" if age_days <= 30 else "CUSTOM_FORK_TRACKED"
+                e["pin_summary"] = " · ".join(parts) if parts else f"Bridge HEAD {e['head_sha']}"
 
         # Drop raw manifest_info from compact public payload to keep snapshot crisp
         e.pop("manifest_info", None)

@@ -108,4 +108,11 @@ func TestServerScanWaitlistMetricsAndSecurityHeaders(t *testing.T) {
 		t.Fatalf("unexpected badge content-type: %s", ct)
 	}
 	_ = badgeResp.Body.Close()
+
+	// 8. Research Report page check
+	repResp, err := http.Get(ts.URL + "/report")
+	if err != nil || repResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /report failed: err=%v status=%v", err, repResp)
+	}
+	_ = repResp.Body.Close()
 }

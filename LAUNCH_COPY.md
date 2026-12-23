@@ -1,141 +1,123 @@
-# GateDiff Launch Copy (Ready to Post — Show HN / Reddit / X)
+# Laplace Registry / GateDiff v0.2 — Research-First Launch Copy (HN / X / GeekNews / Reddit)
 
-> **Goal**: Test real developer demand in 48 hours without spending $1 on ads. Track real clicks, PR scans, GitHub stars/installs, and Early Access signups via Telegram alerts & `GET https://gatediff.laplace-labs.com/api/metrics`.
+> **Strategy**: Lead with **primary empirical research** (`https://gatediff.laplace-labs.com/report`), NOT a generic product pitch. Every claim links directly to live public GitHub `go.mod` / `Cargo.toml` manifests and commit SHAs (zero FUD, 100% verifiable).
 
 ---
 
-## 1. Show HN (`https://news.ycombinator.com/submit`)
+## 1. Hacker News (`https://news.ycombinator.com/submit`)
 
-- **Title**: `Show HN: GateDiff – Zero-noise security & bug PR auditor (max 3 blockers, 0 style nits)`
-- **URL**: `https://gatediff.laplace-labs.com`
-- **First Comment (paste right after submitting)**:
+- **Title (66 chars, no `Show HN:` prefix)**: `The go.mod replace blindspot across 26 Rust and Go L1/rollup repos`
+- **URL**: `https://gatediff.laplace-labs.com/report`
+- **Text**: *(leave blank — HN rule)*
+- **Author First Comment (post immediately after submitting)**:
 ```text
-Hi HN! I built GateDiff because I kept muting AI PR review bots after a week of style nits ("rename u to userObj", "add docstring") — and watching per-PR pricing ($1-$3/review) spike as teams ship more AI-assisted PRs.
+Author here. While building a Rust/Go differential security verifier for L1/rollup codebases, I noticed why downstream forks keep getting hit weeks after upstream security patches (like the Aug 2026 Cosmos EVM wave and the Nov 2026 op-reth state-root bug):
 
-GateDiff takes the opposite approach:
-1. Hard noise cap: max 3 verified merge-blocker findings per PR, 0 style nits, and completely silent on clean PRs.
-2. Stage-1 deterministic gates (<5ms, $0 API key) across Go, TypeScript/JS, Python, and Rust for real merge-blockers (SQLi, shell injection, non-constant-time HMAC comparisons, path traversal/SSRF, real credential leaks, swallowed DB/auth errors, unclosed rows/locks, Rust unwrap/narrowing casts) — while explicitly avoiding classic regex FPs like flagging "description" as DES or "container.key" as a private key.
-3. Optional Stage-2 LLM witness verifier (bring any OpenAI-compatible local vLLM or cloud endpoint via GATEDIFF_LLM_URL) to falsify FPs and attach exploit triggers.
+Production chains intentionally pin older SDK generations and use `go.mod replace =>` shadow forks (e.g., `cosmos/go-ethereum`, `sei-protocol/go-ethereum`, `celestiaorg/cosmos-sdk`, `dydxprotocol/ibc-go`) so blind upgrades don't break consensus determinism. That's completely rational — but it breaks every version-string SCA scanner (`Dependabot`, `govulncheck`, `cargo audit`), because semver ranges can't tell whether a manual cherry-pick onto a custom fork missed a sibling path.
 
-You can try it immediately on any public GitHub PR URL at https://gatediff.laplace-labs.com or drop the open-source GitHub Action into any repo in 30 seconds:
-- Repo: https://github.com/Laplace-Labs-inc/gatediff
-- Live dogfood PR showing GateDiff commenting on a vulnerable Go PR: https://github.com/Laplace-Labs-inc/gatediff/pull/1
+At the same time, protocol teams can't send embargoed security-patch branches to cloud AI PR bots without risking a pre-disclosure leak.
 
-I'm also working on wiring my deeper Rust & Go interprocedural IR/CFG/MiniSSA + falsification-probe + PoC/patch engine into a Pro tier if there's real demand. Brutally honest feedback welcome — what false positives or missing blocker rules would make you actually keep this enabled in CI?
+So we indexed 26 active mainnet Rust/Go repos into a public release & pin-parity registry (https://gatediff.laplace-labs.com) and tested a zero-egress local verification architecture: a deterministic Rust/Go AST/CFG pre-filter paired with a signed ~1.14 MB domain cartridge (82 KB 25% MoE expert routing map + 1.58-bit falsification chip + Protocol Invariant DSL) running on a local 12 GB GPU with 0 bytes of source-code egress.
+
+One unexpected ML finding from profiling Qwen4-35B-A3B across 40 layers: Rust/Go security falsification recruits a 33.9% exclusive expert circuit (21.7/64 experts/layer absent from both Python coding and Olympiad math packs), lifting runtime VRAM hit-rate from 79.7% (generic coding pack) to 96.4% at 6.5 GB VRAM.
+
+Every commit SHA and manifest pin in the report links straight to GitHub. Happy to answer questions on the fork data, the deterministic rules, or the local MoE cartridge tradeoffs (including where 25% single-file slices still fall short on cross-file callgraphs).
 ```
 
 ---
 
-## 2. Reddit (`r/ExperiencedDevs` / `r/codereview` / `r/golang`)
+## 2. X / Twitter Forensic Thread (5 Tweets)
 
-- **Title**: `I got tired of muting AI PR bots over walls of style nits, so I built a zero-noise GitHub Action (max 3 merge-blockers, 0 nits)`
-- **Body**:
+**Tweet 1/5**:
 ```text
-Every AI PR reviewer I've tried recently suffers from the same two problems:
-1. On medium/large PRs, they dump 15-25 comments where 80% are style nits or false positives, so engineers immediately stop reading them.
-2. Per-review pricing ($1-$3/PR) gets painful fast if your team uses Claude Code/Cursor and opens lots of small PRs.
+L2BEAT tracks on-chain multisigs and timelocks.
+Nobody tracks code-level `go.mod replace` shadow forks across L1s & rollups.
 
-So I built an open-source, zero-noise alternative called GateDiff:
-- Runs in <5ms with $0 API keys (deterministic Stage-1 security & critical-bug gates for Go/TS/Python/Rust) + optional Stage-2 LLM witness verifier if you want to hook up a local/cloud model.
-- Hard cap of 3 merge-blockers per PR. Zero style/naming/docstring comments. Completely silent on clean PRs.
-- Live demo (paste a diff or any public GitHub PR URL): https://gatediff.laplace-labs.com
-- GitHub Action (`uses: Laplace-Labs-inc/gatediff@v0.1.0`): https://github.com/Laplace-Labs-inc/gatediff
-- Example PR where it caught 3 blockers with 0 nits: https://github.com/Laplace-Labs-inc/gatediff/pull/1
+We indexed 26 live Rust & Go mainnet repos (OP Stack, Reth, Cosmos, Solana, Sui, Bridges). Here's what the live manifests actually show 🧵👇
+https://gatediff.laplace-labs.com/report
+```
 
-Curious if other teams have hit the same alert fatigue with CodeRabbit/Greptile/Semgrep — and which blocker classes you'd want added next (e.g., deeper Go/Rust callgraph & race checks)?
+**Tweet 2/5**:
+```text
+2/5 Upstream baselines today:
+• cosmos-sdk v0.55.2
+• cometbft v0.40.1
+• ibc-go v11.3.0
+• op-geth v1.101702.3
+• reth v2.12.1
+
+Meanwhile, major production chains intentionally pin prior generations or divert via `go.mod replace =>` to protect consensus determinism:
+• cosmos/evm: go-ethereum => cosmos/go-ethereum v1.17.2-cosmos-0
+• sei-chain: go-ethereum => sei-protocol/go-ethereum v1.17.10-sei-3
+• celestia-app: cosmos-sdk v0.50.14 + celestiaorg/cosmos-sdk replace
+• dydx v4-chain: cosmos-sdk v0.50.11 + dydxprotocol/ibc-go/v8 replace
+• osmosis: cosmos-sdk v0.50.15 + custom store fork
+```
+
+**Tweet 3/5**:
+```text
+3/5 This isn't FUD — pinning consensus deps is rational engineering.
+The real problem is the blindspot it creates:
+
+1) Dependabot / govulncheck / cargo audit check semver strings, so they go blind on manual cherry-picks & sibling-path variants.
+2) Foundations can't send embargoed patch branches to cloud AI PR bots (0-day leak risk).
+```
+
+**Tweet 4/5**:
+```text
+4/5 So we built two things:
+1. A live, zero-FUD 26-protocol release & pin-parity registry (every SHA & manifest clickable + free README SVG badges): https://gatediff.laplace-labs.com
+2. A zero-egress local verifier: deterministic Rust/Go AST/CFG invariants + signed 1.14 MB domain cartridge (.cart) running on a local 12 GB GPU (6.5 GB VRAM, 96.4% MoE expert hit-rate, 0 bytes source egress).
+```
+
+**Tweet 5/5**:
+```text
+5/5 Try the deterministic diff workbench on real op-reth state-root prune, bridge fast-path nonce bypass, or Cosmos CacheContext rollback bugs right in the browser — or drop the MIT open-source GitHub Action into CI:
+
+Live Registry: https://gatediff.laplace-labs.com
+Full Report: https://gatediff.laplace-labs.com/report
+Open-Source CLI/Action: https://github.com/Laplace-Labs-inc/gatediff
 ```
 
 ---
 
-## 3. X / Twitter Short Thread
+## 3. GeekNews (`https://news.hada.io/write`) — 한국어 기술 리포트 원고
 
-```text
-Most AI PR reviewers fail for one reason: alert fatigue.
-18 style nits hide the 1 real SQLi or timing-attack bug.
-
-So I built GateDiff — a zero-noise security & critical-bug PR auditor:
-- Hard cap: max 3 merge-blockers/PR
-- 0 style nits (silent on clean PRs)
-- <5ms Stage-1 deterministic gates ($0 API key) + optional Stage-2 LLM witness
-- Drop-in GitHub Action: `uses: Laplace-Labs-inc/gatediff@v0.1.0`
-
-Try it live on any public GitHub PR: https://gatediff.laplace-labs.com
-Repo: https://github.com/Laplace-Labs-inc/gatediff
-Live demo PR: https://github.com/Laplace-Labs-inc/gatediff/pull/1
-```
-
----
-
-## 4. Reddit — `r/golang` (Go-Native Engineering Angle)
-
-- **Title**: `GateDiff: A zero-dependency Go stdlib PR security gate (max 3 blockers, 0 style nits, <5ms)`
-- **Body**:
-```text
-I kept muting AI PR review bots after a week of style nits ("rename r to req", "add doc comment"), while per-PR pricing ($1-$3/review) started adding up as our team opened more small PRs.
-
-So I built GateDiff — a zero-dependency Go stdlib CLI & GitHub Action focused strictly on merge-blocking security and reliability bugs, with a hard cap of 3 comments per PR and complete silence on clean PRs:
-
-- Catches real Go merge-blockers in <5ms ($0 API key):
-  - Multi-line & inline SQL interpolation (`fmt.Sprintf("SELECT ...")` -> `db.Query`) while explicitly excluding `r.URL.Query()` and parameterized `$1`/`?` queries
-  - Non-constant-time token/signature comparisons (`==` instead of `hmac.Equal` / `subtle.ConstantTimeCompare`)
-  - Swallowed DB/tx errors (`_ = db.Exec(...)`, `_, _ = db.Exec(...)`)
-  - Unclosed `sql.Rows` / `http.Response.Body` and missing `defer tx.Rollback()` or `defer mu.Unlock()`
-  - Fail-open auth branches (`if err != nil { return true }`)
-  - Hardcoded live credentials while avoiding classic regex FPs (e.g., `description` flagged as DES or `container.key` as a private key)
-- Optional Stage-2 LLM witness cross-verifier (`GATEDIFF_LLM_URL`) if you want to pipe Stage-1 candidates through a local vLLM/Ollama or cloud model to filter FPs.
-
-Links:
-- Repo & GitHub Action (`uses: Laplace-Labs-inc/gatediff@v0.1.0`): https://github.com/Laplace-Labs-inc/gatediff
-- Live web workbench (try on any public GitHub PR): https://gatediff.laplace-labs.com
-- Live dogfood PR showing GateDiff catching 3 blockers with 0 nits: https://github.com/Laplace-Labs-inc/gatediff/pull/1
-
-v0.1 is intentionally lightweight to validate whether zero-noise UX actually keeps devs from muting CI bots; next step is wiring our deeper Go/Rust interprocedural CFG/SSA + falsification-probe engine. Would love brutal Go-dev feedback on false positives or missing Go blocker classes!
-```
-
----
-
-## 5. Reddit — `r/SideProject` (Indie Builder / Fast-Follower Angle)
-
-- **Title**: `I got tired of muting AI PR review bots over style nits & $3/PR bills, so I shipped a zero-noise GitHub Action in Go`
-- **Body**:
-```text
-Every AI PR reviewer I tried recently ended up muted by my team within a week: 15-20 style nits per PR drown out the 1 real security bug, and usage-based pricing ($1-$3/PR) gets brutal when you're shipping lots of AI-assisted PRs.
-
-So I built GateDiff — an open-source, zero-noise PR security gate:
-- Hard cap: max 3 merge-blockers per PR, 0 style nits, completely silent on clean PRs
-- Runs in <5ms with $0 API keys (Go stdlib deterministic gates) + optional Stage-2 LLM witness verifier
-- 30-second GitHub Action: `uses: Laplace-Labs-inc/gatediff@v0.1.0`
-
-You can test it live on any public GitHub PR URL here (no signup):
-- Live workbench: https://gatediff.laplace-labs.com
-- GitHub repo: https://github.com/Laplace-Labs-inc/gatediff
-- Live demo PR #1: https://github.com/Laplace-Labs-inc/gatediff/pull/1
-
-I'm testing whether devs actually prefer a strict "max 3 blockers, 0 nits" contract before investing more into a Pro tier (deeper Rust/Go CFG analysis + automated PoC/patch synthesis at a flat $49/mo). Brutally honest feedback welcome!
-```
-
----
-
-## 6. GeekNews (`https://news.hada.io/show`) — 한국어 Show GN 원고
-
-- **제목**: `Show GN: GateDiff - 스타일 잔소리 0개, 머지 차단 보안·치명 버그만 최대 3건 잡는 제로-노이즈 PR 감사 GitHub Action`
-- **URL**: `https://gatediff.laplace-labs.com`
+- **제목**: `26개 Rust/Go 블록체인·롤업 레포의 go.mod replace 포크 사각지대와 제로-이그레스 로컬 검증`
+- **URL**: `https://gatediff.laplace-labs.com/report`
 - **본문**:
 ```text
-안녕하세요! 최근 AI 코드리뷰 봇(CodeRabbit, Greptile 등)을 쓰면서 크게 두 가지에 지쳐 직접 만든 오픈소스 GitHub Action **GateDiff**를 공유합니다.
+최근 대형 메인넷·롤업 보안 사고(2026년 8월 Cosmos EVM 다운스트림 연쇄 해킹, 11월 op-reth State Root 버그 등)의 공통점은 업스트림 패치 이후 커스텀 다운스트림 포크에 반영되는 시차(Patch-Diffing Window)에서 터진다는 점입니다.
 
-1. PR이 조금만 커져도 변수명·주석 같은 사소한 스타일 잔소리(nitpick)가 15~20개씩 쏟아져 결국 알림을 끄게 됨
-2. AI 코딩 도구로 PR 수가 늘어나면서 PR당 과금($1~$3/리뷰) 부담이 급격히 커짐
+실제 26개 주요 Rust/Go L1·롤업·브릿지 공개 레포의 `go.mod` / `Cargo.toml`과 커밋 해시를 전수 파싱해 정리한 실측 리포트와 라이브 레지스트리를 공유합니다.
 
-그래서 **GateDiff**는 정반대 철학으로 설계했습니다:
-- **하드 노이즈 캡**: PR당 머지 차단급(CRITICAL/HIGH) 보안·치명 버그만 **최대 3건**, 스타일 잔소리 **0건**, 깨끗한 PR에는 **코멘트 0개(완전 침묵)**
-- **Stage-1 결정론적 게이트 (<5ms, API 키 $0)**: Go 표준 라이브러리 단일 바이너리로 Go / TS / JS / Python / Rust의 SQLi(멀티라인 `fmt.Sprintf` 포함, `r.URL.Query()`·`$1` 파라미터화 쿼리 오탐 제외), 셸 인젝션, 비상수시간 토큰 비교(`==`), DB 에러 삼킴(`_, _ = db.Exec`), 리소스/Mutex 누수, Rust `.unwrap()`·정수 절삭 등을 즉시 차단
-- **Stage-2 선택적 LLM 위트니스 검증**: `GATEDIFF_LLM_URL`에 로컬 vLLM/SLM이나 클라우드 OpenAI 호환 API를 연결하면 Stage-1 후보만 교차 검증해 오탐을 한 번 더 거름
+- **핵심 발견 (`go.mod replace` 사각지대)**: 주요 메인넷들은 컨센서스 결정론을 지키기 위해 의도적으로 구세대 SDK(`cosmos-sdk v0.50.x` vs 업스트림 `v0.55.2`)나 자체 `replace =>` 포크(`cosmos/go-ethereum`, `sei-protocol/go-ethereum`, `celestiaorg/cosmos-sdk`, `dydxprotocol/ibc-go` 등)를 유지합니다. 문제는 이 구조에서 기존 버전 문자열 기반 SCA(`Dependabot`, `govulncheck`, `cargo audit`)가 수동 백포트 누락과 형제 함수 변종을 전혀 잡지 못한다는 점입니다.
+- **제로-이그레스 로컬 검증(`.cart`)**: 보안 패치 엠바고 기간에는 미공개 브랜치를 클라우드 AI API에 올릴 수 없으므로, 정적 AST/CFG 필터 + `~1.14 MB` 서명 도메인 카트리지(`.prof` 25% MoE 전문가 지도 + 1.58-bit 반증 칩 + Protocol DSL)를 로컬 12 GB GPU(`6.5 GB VRAM`, 소스코드 외부 유출 `0 B`)에서 실행하는 구조를 실측했습니다. (보안 반증 태스크에서 코딩·수학과 겹치지 않는 33.9% 전용 MoE 전문가 회로 확인, VRAM 히트율 `79.7% → 96.4%`)
 
-직접 체험해 보실 수 있습니다:
-- **웹 라이브 워크벤치** (아무 공개 GitHub PR URL이나 붙여 넣어 즉시 테스트): https://gatediff.laplace-labs.com
-- **GitHub 저장소 & 30초 Action** (`uses: Laplace-Labs-inc/gatediff@v0.1.0`): https://github.com/Laplace-Labs-inc/gatediff
-- **실제 취약 Go PR에 GateDiff가 3건만 딱 짚은 데모 PR #1**: https://github.com/Laplace-Labs-inc/gatediff/pull/1
+라이브 26개 프로토콜 성적표와 오픈소스 CLI/GitHub Action은 https://gatediff.laplace-labs.com 에서 바로 확인하실 수 있습니다.
+```
 
-v0.1 오픈소스로 "제로-노이즈 PR 게이트" UX의 실제 수요를 먼저 검증하고 있으며, 수요가 확인되면 기존에 개발해 둔 Rust/Go 교차-함수 IR·CFG·MiniSSA + 도메인 반증(Falsification) + 재현 PoC·최소 패치 생성 엔진을 Pro 백엔드로 연동할 계획입니다. 오탐 사례나 꼭 들어가야 할 차단 규칙 피드백 주시면 적극 반영하겠습니다!
+---
+
+## 4. Reddit — `r/LocalLLaMA` (Deep MoE Circuit Dissociation & Local Security Angle)
+
+- **Title**: `We profiled Qwen4-35B-A3B across 40 layers on Rust/Go security auditing: 33.9% of top-64 experts are exclusive to security falsification (absent from Python coding & math), lifting 6.5 GB VRAM hit-rate from 79.7% to 96.4%`
+- **Body**:
+```text
+Quick empirical finding for folks experimenting with MoE expert offloading / domain-specialized sub-models on consumer 12 GB GPUs (tested on RTX 5070 Ti Laptop 12GB, $0 cloud API):
+
+We needed a zero-egress local verifier for Rust/Go L1 & rollup security diffs (protocol teams can't upload embargoed security patches to cloud LLM APIs). Instead of running a monolithic 19.1 GB 35B model slowly, we kept a fixed 25% expert cache (2,560 / 10,240 experts = 6.5 GB VRAM) and swapped ONLY an 82 KB per-layer expert routing profile (`.prof`) profiled on strictly disjoint Rust/Go security falsification packets:
+
+- **Triple Dissociation (40 layers, top-64 experts/layer)**:
+  - Coding vs Math overlap: 53.9% (Jaccard 0.373)
+  - Security Audit vs Coding overlap: 47.9% (Jaccard 0.319)
+  - Security Audit vs Math overlap: 49.9% (Jaccard 0.335)
+  - **Pure Security-Audit-Exclusive experts** (`Audit \ (Coding U Math)`): **21.7 / 64 (33.9%)** (~867 dedicated experts across 40 layers)
+- **Runtime impact on 26 unseen Holdout Rust/Go security packets (`reth`, `sbtc`, `sui`, `nearcore`)**:
+  - 25% Generic Coding pack (`6.5 GB`): `79.7%` VRAM hit-rate, `157.2 tok/s`, `46.2%` overall accuracy
+  - 25% Security Audit pack (`6.5 GB`): `96.4%` VRAM hit-rate, `177.7 tok/s`, `61.5%` accuracy (+15.3%p from swapping 82 KB alone)
+  - Full 100% 35B baseline (`19.1 GB`): `129.9 tok/s`, `53.8%` accuracy (we're currently fixing 420-token JSON truncation and single-file callgraph limits for v2)
+
+Full empirical report (including our live 26-repo `go.mod replace` fork registry) is here: https://gatediff.laplace-labs.com/report
+Open-source deterministic pre-filter CLI: https://github.com/Laplace-Labs-inc/gatediff
 ```

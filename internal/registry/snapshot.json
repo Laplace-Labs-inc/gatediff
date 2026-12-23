@@ -1,13 +1,13 @@
 {
   "schema": "laplace.protocol-registry/v1",
-  "generated_at": "2026-12-23T16:27:55Z",
-  "registry_sha256": "5ec935f3ab62e516b273c92311a07a89b8e760b2f464920653bcf2d8b4bde821",
+  "generated_at": "2026-12-23T16:38:22Z",
+  "registry_sha256": "380247001b61c8009305dfeb9828abb085ca3a9200f3333b28065e7c0771104b",
   "total_protocols": 26,
   "status_counts": {
     "UPSTREAM_BASELINE": 14,
+    "CUSTOM_FORK_TRACKED": 3,
     "PIN_DRIFT_OBSERVED": 8,
-    "CUSTOM_FORK_TRACKED": 2,
-    "RELEASE_PARITY": 2
+    "RELEASE_PARITY": 1
   },
   "upstream_baselines": {
     "reth": "v2.12.1",
@@ -29,10 +29,10 @@
       "language": "Rust",
       "stars": 5888,
       "default_branch": "main",
-      "head_sha": "2b4c5f6",
-      "head_sha_full": "2b4c5f657196d14f5fb3a5472748deed126ec191",
-      "head_url": "https://github.com/paradigmxyz/reth/commit/2b4c5f657196d14f5fb3a5472748deed126ec191",
-      "head_date": "2026-12-23T16:07:37Z",
+      "head_sha": "f468740",
+      "head_sha_full": "f4687408a0257fa53ab67f3abbfee7104e938588",
+      "head_url": "https://github.com/paradigmxyz/reth/commit/f4687408a0257fa53ab67f3abbfee7104e938588",
+      "head_date": "2026-12-23T16:13:29Z",
       "latest_tag": "v2.12.1",
       "release_date": "2026-12-08T11:43:51Z",
       "release_url": "https://github.com/paradigmxyz/reth/releases/tag/v2.12.1",
@@ -98,31 +98,31 @@
       "pin_summary": "Canonical upstream \u00b7 go 1.24.0"
     },
     {
-      "repo": "base/op-geth",
+      "repo": "base/base",
       "owner": "base",
-      "repo_name": "op-geth",
-      "name": "Base (op-geth)",
+      "repo_name": "base",
+      "name": "Base (op-reth / base)",
       "cluster": "op-rollups",
       "cluster_label": "OP Stack & Rollups",
       "role": "downstream_fork",
-      "upstream_ref": "ethereum-optimism/op-geth",
-      "stack": "OP Stack Fork (Go)",
-      "language": "OP",
-      "stars": 78,
-      "default_branch": "optimism",
-      "head_sha": "78436b6",
-      "head_sha_full": "78436b6ae2a45a9c8449a9b0c93b062a37bd20da",
-      "head_url": "https://github.com/base/op-geth/commit/78436b6ae2a45a9c8449a9b0c93b062a37bd20da",
-      "head_date": "2024-02-21T01:09:10Z",
-      "latest_tag": "v1.101701.0-rc.3-eip8130.9",
-      "release_date": "2024-02-21T01:09:10Z",
-      "release_url": "https://github.com/base/op-geth/releases/tag/v1.101701.0-rc.3-eip8130.9",
-      "manifest_file": "go.mod",
-      "manifest_url": "https://github.com/base/op-geth/blob/optimism/go.mod",
-      "cartridge_id": "laplace/op-stack-diff-audit.cart",
-      "html_url": "https://github.com/base/op-geth",
-      "parity_status": "PIN_DRIFT_OBSERVED",
-      "pin_summary": "Fork branch `optimism` \u00b7 1036d since push (upstream op-geth v1.101702.3)"
+      "upstream_ref": "paradigmxyz/reth",
+      "stack": "OP Stack Rust Client",
+      "language": "Rust",
+      "stars": 954,
+      "default_branch": "main",
+      "head_sha": "39bc03e",
+      "head_sha_full": "39bc03eb3367fcb6ceac29d983cd2ab89d5e377d",
+      "head_url": "https://github.com/base/base/commit/39bc03eb3367fcb6ceac29d983cd2ab89d5e377d",
+      "head_date": "2026-12-23T14:16:50Z",
+      "latest_tag": "v1.7.0",
+      "release_date": "2026-12-09T22:09:01Z",
+      "release_url": "https://github.com/base/base/releases/tag/v1.7.0",
+      "manifest_file": "Cargo.toml",
+      "manifest_url": "https://github.com/base/base/blob/main/Cargo.toml",
+      "cartridge_id": "laplace/reth-state-consensus.cart",
+      "html_url": "https://github.com/base/base",
+      "parity_status": "CUSTOM_FORK_TRACKED",
+      "pin_summary": "rustc 1.100"
     },
     {
       "repo": "celo-org/op-geth",
@@ -392,7 +392,7 @@
       "cartridge_id": "laplace/cosmos-ibc-rollback.cart",
       "html_url": "https://github.com/cosmos/evm",
       "parity_status": "PIN_DRIFT_OBSERVED",
-      "pin_summary": "custom replace fork"
+      "pin_summary": "go-ethereum => cosmos/go-ethereum v1.17.2-cosmos-0"
     },
     {
       "repo": "osmosis-labs/osmosis",
@@ -434,10 +434,10 @@
       "language": "Go",
       "stars": 2839,
       "default_branch": "main",
-      "head_sha": "46672aa",
-      "head_sha_full": "46672aa7856c774bfb936a03a401c7b5a34b5d6d",
-      "head_url": "https://github.com/sei-protocol/sei-chain/commit/46672aa7856c774bfb936a03a401c7b5a34b5d6d",
-      "head_date": "2026-12-22T14:27:48Z",
+      "head_sha": "7b9ab80",
+      "head_sha_full": "7b9ab808c35dd8a87f9d09ba4366f37077993cee",
+      "head_url": "https://github.com/sei-protocol/sei-chain/commit/7b9ab808c35dd8a87f9d09ba4366f37077993cee",
+      "head_date": "2026-12-23T16:20:11Z",
       "latest_tag": "v6.8.0",
       "release_date": "2026-11-17T22:17:54Z",
       "release_url": "https://github.com/sei-protocol/sei-chain/releases/tag/v6.8.0",
@@ -446,7 +446,7 @@
       "cartridge_id": "laplace/cosmos-ibc-rollback.cart",
       "html_url": "https://github.com/sei-protocol/sei-chain",
       "parity_status": "PIN_DRIFT_OBSERVED",
-      "pin_summary": "custom replace fork"
+      "pin_summary": "go-ethereum => sei-protocol/go-ethereum v1.17.10-sei-3"
     },
     {
       "repo": "celestiaorg/celestia-app",
@@ -473,7 +473,7 @@
       "cartridge_id": "laplace/cosmos-ibc-rollback.cart",
       "html_url": "https://github.com/celestiaorg/celestia-app",
       "parity_status": "PIN_DRIFT_OBSERVED",
-      "pin_summary": "cosmos-sdk v0.50.14 (upstream v0.55.2) \u00b7 custom replace fork"
+      "pin_summary": "cosmos-sdk v0.50.14 (upstream v0.55.2) \u00b7 cosmos-sdk => celestiaorg/cosmos-sdk v1.29.6-sdk-v0.50.14.0.20261214193516-28a2bd5d5463"
     },
     {
       "repo": "dydxprotocol/v4-chain",
@@ -715,8 +715,8 @@
       "manifest_url": "https://github.com/wormhole-foundation/wormhole/blob/main/node/go.mod",
       "cartridge_id": "laplace/rust-l1-bridge-guard.cart",
       "html_url": "https://github.com/wormhole-foundation/wormhole",
-      "parity_status": "RELEASE_PARITY",
-      "pin_summary": "go 1.26.10 \u00b7 cosmos_sdk v0.45.11 \u00b7 tendermint v0.34.24"
+      "parity_status": "PIN_DRIFT_OBSERVED",
+      "pin_summary": "cosmos-sdk v0.45.11 (upstream v0.55.2) \u00b7 tendermint v0.34.24"
     }
   ]
 }

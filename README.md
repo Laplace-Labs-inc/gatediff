@@ -1,29 +1,43 @@
-# GateDiff — Zero-Noise Security & Critical-Bug PR Auditor
+# GateDiff // Laplace Registry
 
-**Stop muting your AI reviewer.**  
-GateDiff posts **at most 3 verified merge-blocker security or critical logic findings per PR**, **0 style nits**, and stays **completely silent on clean PRs**.
+[![Laplace Registry](https://gatediff.laplace-labs.com/api/badge/paradigmxyz/reth.svg)](https://gatediff.laplace-labs.com)
 
-- **Live Web Auditor (Try on any public GitHub PR)**: https://gatediff.laplace-labs.com
-- **Zero Per-PR Tax**: Open-source Action is **$0 forever** (no LLM API key required). Pro Early Access is **$49/mo flat unlimited PRs** (no $1–$3/PR billing surprises when your team ships dozens of AI-assisted PRs/day).
+**Code-Level Release & Upstream Patch-Parity Registry for Rust/Go L1s, Rollups & Bridges — paired with a Zero-Egress Local Differential Verification Gate.**
 
----
-
-## Why GateDiff Exists
-
-| Tool | Common Developer Complaint | GateDiff Approach |
-| :--- | :--- | :--- |
-| **CodeRabbit** | *"Walls of style nits on bigger PRs — we almost muted it after a week."* | **Hard cap: max 3 merge-blockers/PR, 0 style nits.** Silent on clean PRs. |
-| **Greptile** | *"$1–$3 per review adds up fast with Claude Code / Cursor PR volume."* | **$0 Open Source Action** · **$49/mo flat team unlimited** (Pro). |
-| **Semgrep** | *"Regex false positives like flagging `description` as DES crypto or `container.key` as a private key."* | **Strict precision gates + Stage-2 witness verification** immune to noisy regex traps. |
+- **Live 26-Protocol Registry**: https://gatediff.laplace-labs.com
+- **Q4 2026 Research Teardown (`go.mod replace` & Downstream Fork Blindspot)**: https://gatediff.laplace-labs.com/report
+- **Raw Registry JSON API**: https://gatediff.laplace-labs.com/api/registry
+- **Dynamic README SVG Badge**: `https://gatediff.laplace-labs.com/api/badge/{owner}/{repo}.svg`
 
 ---
 
-## Add to GitHub Actions in 30 Seconds ($0 Free)
+## Why GateDiff / Laplace Registry Exists
 
-Create `.github/workflows/gatediff.yml` in your repository:
+Governance dashboards (like L2BEAT) track on-chain multisigs and upgrade timelocks. They cannot see **code-level divergence** across customized downstream forks (`go.mod replace =>` shadow forks, custom `op-geth` / `op-reth` rebase branches, or manually cherry-picked security backports).
+
+1. **Standard SCA (`Dependabot`, `govulncheck`, `cargo audit`) goes blind on shadow forks**: Once a chain redirects `cosmos-sdk`, `ibc-go`, or `go-ethereum` via `replace`, version strings no longer verify whether a security fix or sibling-path variant is actually present.
+2. **Cloud AI PR reviewers violate embargoed security**: L1 foundations and rollup teams cannot upload unpublished security patches or private hardfork branches to third-party cloud LLM APIs.
+3. **Zero-Noise Merge Gate**: GateDiff enforces a hard cap of **max 3 verified merge-blockers per PR**, **0 style nits**, and stays completely silent on clean PRs.
+
+---
+
+## 16 Deterministic Merge-Blocker Rules (`<5ms`, `$0` API Key, Zero Code Egress)
+
+### Protocol & Systems Differential Invariants (`Rust` & `Go`)
+- `L1-SL-CACHE-ROOT`: State prune/reorg mutating block/trie map without invalidating `cached_derived_root`
+- `L1-AV-FASTPATH-BYPASS`: Bridge relayer/allowlist early-return unlocking/minting before `verify_quorum` & `claimed_nonces`
+- `L1-SL-GO-TX-ROLLBACK`: Go state keeper writing persistent store before fallible external/IBC call without `CacheContext()` or `defer Rollback()`
+- `L1-AR-FEE-TRUNCATION`: Integer divide-before-multiply (`(amount / 10000) * bps`) rounding-to-zero drift
+
+### Core Backend & Security Merge-Blockers (`Go`, `Rust`, `TS/JS`, `Python`)
+`SEC-SQLI`, `SEC-CMD`, `SEC-SECRET`, `SEC-AUTH-TIMING`, `SEC-PATH-SSRF`, `SEC-XSS-EVAL`, `SEC-TLS-INSECURE`, `BUG-ERR-SWALLOW`, `BUG-RESOURCE-LEAK`, `BUG-MUTEX-LOCK`, `BUG-RUST-UNWRAP`, `BUG-FAILOPEN-AUTH` (explicitly immune to classic regex FPs like `description` or `container.key`).
+
+---
+
+## Add to GitHub Actions in 30 Seconds (`$0` Forever for Open Source)
 
 ```yaml
-name: GateDiff Security Gate
+name: GateDiff Protocol Security Gate
 on: [pull_request]
 permissions:
   contents: read
@@ -35,41 +49,31 @@ jobs:
       - uses: Laplace-Labs-inc/gatediff@v0.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          # Optional: fail CI check when >=1 merge-blocker is verified
           fail-on-blocker: "false"
-          # Optional: attach any OpenAI-compatible LLM (local vLLM or cloud) for Stage-2 witness filtering
-          # llm-url: ${{ secrets.GATEDIFF_LLM_URL }}
-          # llm-key: ${{ secrets.GATEDIFF_LLM_KEY }}
 ```
 
----
-
-## CLI Usage (Local / CI)
+## Local CLI (Zero External Egress)
 
 ```bash
 git clone https://github.com/Laplace-Labs-inc/gatediff.git && cd gatediff && go build -o gatediff ./cmd/gatediff
 
-# Scan any public GitHub PR directly
-gatediff --pr-url https://github.com/owner/repo/pull/123 --format markdown
+# Scan any local release diff (0 bytes leave your machine)
+git diff origin/main...HEAD | ./gatediff --format markdown --exit-on-blocker
 
-# Scan local git diff
-git diff main...HEAD | gatediff --format markdown --exit-on-blocker
+# Scan any public GitHub PR
+./gatediff --pr-url https://github.com/Laplace-Labs-inc/gatediff/pull/1 --format markdown
 ```
 
 ---
 
-## Pipeline Architecture
+## Zero-Egress `.cart` Local Verification Architecture (Founding Partner Tier)
 
-1. **Stage 1 — Deterministic Precision Gates (`v0.1`, `<5ms`, `$0`)**:
-   - 12 high-signal security & critical logic rules across **Go, TypeScript/JavaScript, Python, Rust** (`SEC-SQLI`, `SEC-CMD`, `SEC-SECRET`, `SEC-AUTH-TIMING`, `SEC-PATH-SSRF`, `SEC-XSS-EVAL`, `SEC-TLS-INSECURE`, `BUG-ERR-SWALLOW`, `BUG-RESOURCE-LEAK`, `BUG-MUTEX-LOCK`, `BUG-RUST-UNWRAP`, `BUG-FAILOPEN-AUTH`).
-   - Test/fixture noise suppression, deduplication, and a hard cap of **3 merge-blockers per PR**.
-2. **Stage 2 — Optional LLM Witness Cross-Verifier (`GATEDIFF_LLM_URL`)**:
-   - Sends only Stage-1 candidates to an OpenAI-compatible endpoint to falsify false positives and attach exploit triggers + minimal fixes.
-3. **Pro Engine (Early Access — Deep Rust & Go Formal-ish Pipeline)**:
-   - Interprocedural **IR / CFG / MiniSSA / DevirtCallGraph** extraction for Rust & Go (`auth_verify`, `arithmetic`, `state_lifecycle`, `asymmetry_mining`) → domain-specific **Falsification Probes** → executable **PoC test (`go test` / `cargo test`) + minimal patch `.diff`** synthesis.
-   - Join Early Access at https://gatediff.laplace-labs.com
+For private forks and pre-disclosure upgrade branches, our local runtime pairs Rust/Go interprocedural `IR / CFG / MiniSSA / DevirtCallGraph` extraction with a **signed `~1.14 MB` domain cartridge (`.cart`)** streamed onto your own 12 GB GPU / CI runner:
+- **0 bytes** of private source code leave your runner (`~120 B` archetype header only).
+- **6.5 – 6.98 GB VRAM** footprint (`96.4%` domain expert hit-rate via 25% specialist MoE routing; `33.9%` security-exclusive expert circuit).
+- **Cryptographic memory wipe** + `0-bit` base model SHA-256 verification on exit.
 
----
+Request Founding Protocol Partner onboarding (`$500–$1,500/mo` flat, zero per-PR token bills) at https://gatediff.laplace-labs.com/#pilot.
 
 ## License
 

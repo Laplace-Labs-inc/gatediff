@@ -23,7 +23,7 @@ import (
 	"gatediff/internal/scanner"
 )
 
-//go:embed web/index.html
+//go:embed web/index.html web/report.html
 var webFS embed.FS
 
 type metricsState struct {
@@ -99,6 +99,8 @@ func (a *appServer) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
 	mux.HandleFunc("GET /", a.handleIndex)
+	mux.HandleFunc("GET /report", a.handleReport)
+	mux.HandleFunc("GET /report/", a.handleReport)
 	mux.HandleFunc("GET /api/registry", a.handleRegistry)
 	mux.HandleFunc("GET /api/badge/{owner}/{repo}", a.handleBadge)
 	mux.HandleFunc("POST /api/scan", a.handleScan)
@@ -168,6 +170,20 @@ func (a *appServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	b, err := webFS.ReadFile("web/index.html")
 	if err != nil {
 		http.Error(w, "UI asset missing", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+}
+
+func (a *appServer) handleReport(w http.ResponseWriter, r *http.Request) {
+	if !isBotUA(r.UserAgent()) {
+		a.incMetric("report_view", "")
+	}
+	b, err := webFS.ReadFile("web/report.html")
+	if err != nil {
+		http.Error(w, "Report asset missing", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
