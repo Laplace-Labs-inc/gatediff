@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>gatediff — Deterministic PR Security Gate</title>
+  <title>GateDiff // Laplace Registry — Code-Level Release &amp; Patch-Parity Registry for Rust/Go L1s, Rollups &amp; Bridges</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -25,6 +25,9 @@
       --pass-ink: #166534;
       --pass-bg: #f0fdf4;
       --pass-border: #bbf7d0;
+      --base-ink: #18181b;
+      --base-bg: #f4f4f5;
+      --base-border: #d4d4d8;
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -39,473 +42,216 @@
       background: var(--bg);
       color: var(--ink);
       font-family: var(--sans);
-      font-size: 15px;
-      line-height: 1.6;
+      font-size: 14.5px;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }
     a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
     a:hover { text-decoration-color: var(--ink); }
     :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-
-    /* Minimal Top Header */
-    .topbar {
-      border-bottom: 1px solid var(--border);
-      background: var(--surface);
-    }
+    /* Topbar */
+    .topbar { border-bottom: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; z-index: 20; }
     .topbar-inner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      min-height: 54px;
-      flex-wrap: wrap;
-      padding: 8px 0;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      min-height: 54px; flex-wrap: wrap; padding: 8px 0;
     }
     .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-weight: 700;
-      font-size: 15px;
-      text-decoration: none;
-      letter-spacing: -0.02em;
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: var(--mono); font-weight: 700; font-size: 14.5px;
+      text-decoration: none; letter-spacing: -0.02em;
     }
     .ver {
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--muted);
-      padding: 1px 6px;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      background: var(--surface-subtle);
+      font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--muted);
+      padding: 2px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-subtle);
     }
-    .nav {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      flex-wrap: wrap;
-      font-size: 13.5px;
-    }
-    .nav a {
-      text-decoration: none;
-      color: var(--muted);
-      font-weight: 500;
-    }
+    .nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; font-size: 13px; }
+    .nav a { text-decoration: none; color: var(--muted); font-weight: 500; }
     .nav a:hover { color: var(--ink); }
     .nav a.gh-link {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--ink);
-      padding: 5px 10px;
-      border: 1px solid var(--border-strong);
-      border-radius: 5px;
-      background: var(--surface);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      font-family: var(--mono); font-size: 12px; color: var(--ink);
+      padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface);
     }
     .nav a.gh-link:hover { background: var(--surface-subtle); }
 
-    /* Editorial Header */
-    .intro { padding: 36px 0 24px; }
+    /* Editorial Intro */
+    .intro { padding: 34px 0 22px; }
+    .eyebrow {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px;
+    }
     .intro h1 {
-      margin: 0 0 8px;
-      font-size: clamp(26px, 3.6vw, 38px);
-      line-height: 1.15;
-      font-weight: 700;
-      letter-spacing: -0.03em;
+      margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 36px); line-height: 1.15;
+      font-weight: 700; letter-spacing: -0.03em; max-width: 900px;
     }
-    .intro p {
-      margin: 0 0 20px;
-      max-width: 700px;
-      font-size: 16px;
-      color: var(--muted);
-    }
-    .spec-strip {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: var(--surface);
-      overflow: hidden;
-    }
-    .spec-cell {
-      padding: 12px 16px;
-      border-right: 1px solid var(--border);
-    }
-    .spec-cell:last-child { border-right: 0; }
-    .spec-val {
-      font-family: var(--mono);
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--ink);
-    }
-    .spec-lbl {
-      font-size: 12.5px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-    @media (max-width: 680px) {
-      .spec-strip { grid-template-columns: 1fr; }
-      .spec-cell { border-right: 0; border-bottom: 1px solid var(--border); }
-      .spec-cell:last-child { border-bottom: 0; }
-    }
+    .intro p { margin: 0; color: var(--muted); max-width: 820px; font-size: 15px; }
 
-    /* Sections */
-    .sec { padding: 24px 0; }
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0 22px;
+    }
+    @media (max-width: 840px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px;
+    }
+    .kpi-label {
+      font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+    }
+    .kpi-val {
+      font-family: var(--mono); font-size: 22px; font-weight: 700; margin: 4px 0 2px; letter-spacing: -0.02em;
+    }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+
+    /* Section Headings */
+    .sec { padding: 18px 0 28px; border-top: 1px solid var(--border); }
+    .sec:first-of-type { border-top: none; padding-top: 0; }
     .sec-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 8px;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .sec-head h2 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; }
+    .sec-head p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    /* Filter Toolbar */
+    .toolbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
       margin-bottom: 12px;
     }
-    .sec-title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill {
+      font-family: var(--mono); font-size: 12px; padding: 6px 11px; border-radius: 5px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      cursor: pointer; font-weight: 500;
     }
-    .sec-note { font-size: 13px; color: var(--muted); }
+    .pill:hover { border-color: var(--border-strong); color: var(--ink); }
+    .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .search-input {
+      font-family: var(--mono); font-size: 12.5px; padding: 7px 11px; width: 260px; max-width: 100%;
+      border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--ink);
+    }
 
-    /* Workbench */
-    .workbench {
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      background: var(--surface);
-      overflow: hidden;
+    /* Registry Table */
+    .table-wrap {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto;
     }
-    .wb-toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 10px 14px;
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
+    table { width: 100%; border-collapse: collapse; min-width: 920px; }
+    th {
+      text-align: left; font-family: var(--mono); font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--muted); background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border); padding: 10px 12px; white-space: nowrap;
     }
-    .file-tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+    td {
+      border-bottom: 1px solid var(--border); padding: 11px 12px; vertical-align: top; font-size: 13px;
     }
-    .tab-btn {
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 4px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--muted);
-      cursor: pointer;
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fcfcfb; }
+    .proto-name { font-weight: 600; color: var(--ink); }
+    .proto-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .status-pill {
+      display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap;
     }
-    .tab-btn:hover { color: var(--ink); border-color: var(--ink); }
-    .tab-btn.active {
-      background: var(--ink);
-      color: #ffffff;
-      border-color: var(--ink);
+    .st-UPSTREAM_BASELINE { color: var(--base-ink); background: var(--base-bg); border-color: var(--base-border); }
+    .st-RELEASE_PARITY { color: var(--pass-ink); background: var(--pass-bg); border-color: var(--pass-border); }
+    .st-PIN_DRIFT_OBSERVED { color: var(--high-ink); background: var(--high-bg); border-color: var(--high-border); }
+    .st-CUSTOM_FORK_TRACKED { color: var(--muted); background: var(--surface-subtle); border-color: var(--border); }
+
+    .btn-mini {
+      font-family: var(--mono); font-size: 11px; padding: 4px 8px; border-radius: 4px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+      cursor: pointer; margin-right: 4px; margin-top: 4px; display: inline-block;
     }
-    .pr-bar {
-      display: flex;
-      gap: 6px;
-      flex: 1 1 320px;
-      max-width: 480px;
+    .btn-mini:hover { background: var(--surface-subtle); }
+    .disclosure-note {
+      margin-top: 10px; font-size: 12.5px; color: var(--muted);
+      background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 10px 14px;
     }
-    .pr-bar input {
-      flex: 1;
-      min-width: 0;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      padding: 6px 10px;
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      background: var(--surface);
-      color: var(--ink);
+
+    /* Gateway 2-Col */
+    .two-col { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 16px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 18px 20px;
     }
-    .wb-panes {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      min-height: 360px;
+    .card h3 { margin: 0 0 8px; font-size: 16px; letter-spacing: -0.01em; }
+    .spec-list { list-style: none; padding: 0; margin: 12px 0 0; }
+    .spec-list li {
+      padding: 7px 0; border-top: 1px solid var(--border); font-size: 13.5px;
+      display: flex; justify-content: space-between; gap: 12px;
     }
-    @media (max-width: 900px) {
-      .wb-panes { grid-template-columns: 1fr; }
-      .pane-left { border-right: 0 !important; border-bottom: 1px solid var(--border); }
+    .spec-list li:first-child { border-top: none; }
+    .spec-k { color: var(--muted); }
+    .spec-v { font-family: var(--mono); font-weight: 600; text-align: right; }
+
+    pre.codeblock {
+      margin: 10px 0 0; padding: 13px 14px; background: #18181b; color: #f4f4f5;
+      border-radius: 5px; font-family: var(--mono); font-size: 12px; line-height: 1.55;
+      overflow-x: auto; white-space: pre;
     }
-    .pane-left {
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid var(--border);
+
+    /* Workbench Split */
+    .wb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 920px) { .wb-grid { grid-template-columns: 1fr; } }
+    .pane {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      display: flex; flex-direction: column; overflow: hidden;
     }
     .pane-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 14px;
-      border-bottom: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-      background: var(--bg);
+      padding: 10px 14px; background: var(--surface-subtle); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 12px; font-weight: 600;
     }
-    textarea#diff-input {
-      flex: 1;
-      width: 100%;
-      min-height: 290px;
-      border: 0;
-      padding: 12px 14px;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.55;
-      color: var(--ink);
-      background: var(--surface);
+    .pane-body { padding: 14px; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    textarea.diff-in {
+      width: 100%; min-height: 260px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+      padding: 10px; border: 1px solid var(--border); border-radius: 5px; background: #fcfcfb; color: var(--ink);
       resize: vertical;
-      outline: none;
     }
-    .pane-foot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 14px;
-      border-top: 1px solid var(--border);
-      background: var(--bg);
+    .row-in { display: flex; gap: 8px; flex-wrap: wrap; }
+    .text-in {
+      flex: 1; min-width: 200px; font-family: var(--mono); font-size: 12.5px; padding: 8px 10px;
+      border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--ink);
     }
-    .btn {
-      cursor: pointer;
-      font-family: var(--sans);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 7px 13px;
-      border-radius: 5px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--ink);
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-    .btn:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--ink); }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-primary {
-      background: var(--ink);
-      color: #ffffff;
-      border-color: var(--ink);
+      font-family: var(--mono); font-size: 12.5px; font-weight: 600; padding: 8px 14px;
+      border-radius: 5px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer;
     }
-    .btn-primary:hover:not(:disabled) { background: #27272a; }
+    .btn-primary:hover { background: #27272a; }
+    .btn-secondary {
+      font-family: var(--mono); font-size: 12px; font-weight: 500; padding: 6px 10px;
+      border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); cursor: pointer;
+    }
+    .btn-secondary:hover { background: var(--surface-subtle); }
 
-    /* GitHub-style PR comment output pane */
-    .pane-right {
-      display: flex;
-      flex-direction: column;
-      background: var(--bg);
+    .finding-box {
+      border: 1px solid var(--crit-border); background: var(--crit-bg); border-radius: 5px;
+      padding: 11px 12px; margin-bottom: 10px;
     }
-    .gh-comment-wrap {
-      padding: 14px;
-      flex: 1;
-      overflow-y: auto;
-    }
-    .gh-comment {
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      background: var(--surface);
-      overflow: hidden;
-    }
-    .gh-comment-hdr {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 9px 12px;
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
-      font-size: 12.5px;
-    }
-    .bot-tag {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      padding: 0 5px;
-      margin-left: 4px;
-      background: var(--surface);
-    }
-    .verdict-tag {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 4px;
-      border: 1px solid var(--crit-border);
-      background: var(--crit-bg);
-      color: var(--crit-ink);
-    }
-    .verdict-tag.PASS_CLEAN {
-      border-color: var(--pass-border);
-      background: var(--pass-bg);
-      color: var(--pass-ink);
-    }
-    .gh-comment-body { padding: 12px; }
-    .meta-line {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-      padding-bottom: 10px;
-      margin-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .finding {
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--crit-ink);
-      border-radius: 4px;
-      padding: 10px 12px;
-      margin-bottom: 10px;
-      background: var(--surface);
-    }
-    .finding:last-child { margin-bottom: 0; }
-    .finding.HIGH { border-left-color: var(--high-ink); }
-    .finding-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 6px;
-    }
-    .sev-badge {
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 3px;
-      background: var(--crit-bg);
-      color: var(--crit-ink);
-      border: 1px solid var(--crit-border);
-    }
-    .sev-badge.HIGH {
-      background: var(--high-bg);
-      color: var(--high-ink);
-      border-color: var(--high-border);
-    }
-    .loc {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .code-line {
-      display: block;
-      margin: 6px 0;
-      padding: 6px 9px;
-      border-radius: 4px;
-      background: var(--crit-bg);
-      border: 1px solid var(--crit-border);
-      color: #450a0a;
-      font-family: var(--mono);
-      font-size: 12px;
-      overflow-x: auto;
-    }
-    .finding-detail { font-size: 12.5px; color: var(--muted); margin: 4px 0; }
-    .finding-fix { font-size: 12.5px; color: var(--pass-ink); margin: 4px 0 0; }
-
-    /* Code Block & Rule Table */
-    .box {
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: var(--surface);
-      padding: 16px;
-    }
-    pre.yaml {
-      margin: 0;
-      padding: 14px;
-      border-radius: 5px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.55;
-      overflow-x: auto;
-      color: var(--ink);
-    }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-    table.spec {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    table.spec th, table.spec td {
-      text-align: left;
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-    }
-    table.spec th {
-      background: var(--surface-subtle);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-    table.spec tr:last-child td { border-bottom: 0; }
-    code {
-      font-family: var(--mono);
-      font-size: 12px;
-      background: var(--surface-subtle);
-      padding: 1px 5px;
-      border-radius: 3px;
+    .finding-box.HIGH { border-color: var(--high-border); background: var(--high-bg); }
+    .finding-title { font-weight: 600; font-size: 13.5px; margin-bottom: 4px; }
+    .finding-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+    .pass-box {
+      border: 1px solid var(--pass-border); background: var(--pass-bg); color: var(--pass-ink);
+      border-radius: 5px; padding: 12px; font-family: var(--mono); font-size: 12.5px;
     }
 
-    /* Two-column architecture & waitlist */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
+    /* Pilot Form */
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    .field label { display: block; font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; font-family: var(--sans); font-size: 13.5px; padding: 8px 10px;
+      border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--ink);
     }
-    @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
-    .plain-list {
-      margin: 8px 0 0;
-      padding-left: 18px;
-      font-size: 13.5px;
-      color: var(--muted);
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; background: var(--ink); color: #fff;
+      font-family: var(--mono); font-size: 12px; padding: 9px 14px; border-radius: 5px;
+      display: none; z-index: 50;
     }
-    .plain-list li { margin-bottom: 5px; }
-    .wl-form {
-      display: grid;
-      grid-template-columns: 1fr 1fr auto;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    @media (max-width: 720px) { .wl-form { grid-template-columns: 1fr; } }
-    .wl-form input {
-      padding: 8px 11px;
-      border: 1px solid var(--border-strong);
-      border-radius: 5px;
-      font-family: var(--sans);
-      font-size: 13.5px;
-      background: var(--surface);
-      color: var(--ink);
-    }
-    .msg { margin-top: 8px; font-size: 13px; font-weight: 600; }
-    .msg.ok { color: var(--pass-ink); }
-    .msg.err { color: var(--crit-ink); }
-
     footer {
-      margin-top: 32px;
-      padding: 20px 0 40px;
-      border-top: 1px solid var(--border);
-      font-size: 12.5px;
-      color: var(--muted);
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
+      border-top: 1px solid var(--border); padding: 20px 0 34px; margin-top: 24px;
+      font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
     }
   </style>
 </head>
@@ -513,399 +259,509 @@
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="brand" href="/">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="13" height="13" rx="2.5" stroke="#18181b" stroke-width="1.5"/>
-          <path d="M5 8.2L7 10.2L11.2 5.8" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        gatediff
-        <span class="ver">v0.1.0</span>
+        <span>gatediff // laplace registry</span>
+        <span class="ver">v0.2.0</span>
       </a>
-      <nav class="nav" aria-label="Primary">
-        <a href="#workbench">Workbench</a>
-        <a href="#install">GitHub Action</a>
-        <a href="#rules">Rules (12)</a>
-        <a href="#pro">Pro Engine</a>
-        <a id="gh-link" class="gh-link" href="https://github.com/Laplace-Labs-inc/gatediff" target="_blank" rel="noopener noreferrer">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-          Laplace-Labs-inc/gatediff
-        </a>
+      <nav class="nav">
+        <a href="#registry">Live Registry (26)</a>
+        <a href="#gateway">Zero-Egress .cart Gateway</a>
+        <a href="#workbench">Diff Workbench</a>
+        <a href="#pilot">Founding Pilot</a>
+        <a class="gh-link" href="https://github.com/Laplace-Labs-inc/gatediff" target="_blank" rel="noopener" onclick="track('github_click')">GitHub Action ↗</a>
       </nav>
     </div>
   </header>
 
   <main class="wrap">
     <section class="intro">
-      <h1>Deterministic PR security gate.</h1>
+      <div class="eyebrow">Code-Level Protocol Integrity · Rust &amp; Go Execution Clients · Zero-Egress Local Verification</div>
+      <h1>Live Release &amp; Upstream Patch-Parity Registry for Rust/Go L1s, Rollups &amp; Bridges.</h1>
       <p>
-        At most 3 verified merge-blocker findings per pull request. Zero style nits. Completely silent on clean diffs.
-        Built as a zero-dependency Go binary for teams tired of muting noisy AI code-review bots.
+        Governance dashboards track multisig configs; <strong>Laplace Registry</strong> tracks live execution-client releases,
+        <code>go.mod</code> / <code>Cargo.toml</code> upstream dependency pins across OP Stack, Reth, Cosmos SDK/CometBFT, and Rust L1s,
+        and verifies private upgrade branches locally via signed <code>1.14 MB .cart</code> cartridges with <strong>0 bytes of source-code egress</strong>.
       </p>
-      <div class="spec-strip">
-        <div class="spec-cell">
-          <div class="spec-val">&lt; 5 ms</div>
-          <div class="spec-lbl">Stage-1 deterministic scan ($0 API key)</div>
-        </div>
-        <div class="spec-cell">
-          <div class="spec-val">Max 3 / PR · 0 nits</div>
-          <div class="spec-lbl">Hard cap on merge-blockers; silent when clean</div>
-        </div>
-        <div class="spec-cell">
-          <div class="spec-val">$0 OSS · $49/mo Pro</div>
-          <div class="spec-lbl">Flat team rate — zero per-PR review tax</div>
-        </div>
-      </div>
-    </section>
 
-    <section class="sec" id="workbench" aria-label="Live PR Diff Workbench">
-      <div class="sec-head">
-        <h2 class="sec-title">Live PR Diff Workbench</h2>
-        <span class="sec-note">Paste a unified diff, pick a sample, or scan any public GitHub PR URL</span>
-      </div>
-
-      <div class="workbench">
-        <div class="wb-toolbar">
-          <div class="file-tabs" role="tablist" aria-label="Sample diffs">
-            <button type="button" class="tab-btn active" id="sample-go">go-auth.diff</button>
-            <button type="button" class="tab-btn" id="sample-ts">ts-webhook.diff</button>
-            <button type="button" class="tab-btn" id="sample-rs">rust-py.diff</button>
-            <button type="button" class="tab-btn" id="sample-clean">clean-fp.diff</button>
-          </div>
-          <div class="pr-bar">
-            <input id="pr-url" type="url" aria-label="Public GitHub PR URL" placeholder="https://github.com/Laplace-Labs-inc/gatediff/pull/1" />
-            <button type="button" class="btn" id="btn-scan-url">Scan PR URL</button>
-          </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Indexed Mainnet Repos</div>
+          <div class="kpi-val" id="kpiTotal">26</div>
+          <div class="kpi-sub">Rust &amp; Go L1 / L2 / Bridge</div>
         </div>
-
-        <div class="wb-panes">
-          <div class="pane-left">
-            <div class="pane-head">
-              <span>INPUT · unified git diff</span>
-              <span>Go / TS / JS / Python / Rust</span>
-            </div>
-            <textarea id="diff-input" aria-label="Unified git diff input" spellcheck="false"></textarea>
-            <div class="pane-foot">
-              <span style="font-size:12px; color:var(--muted);">Runs real <code>gatediff</code> Go engine on this server</span>
-              <button type="button" class="btn btn-primary" id="btn-scan">Run GateDiff</button>
-            </div>
-          </div>
-
-          <div class="pane-right">
-            <div class="pane-head">
-              <span>OUTPUT · GitHub PR comment preview</span>
-              <button type="button" class="btn" id="btn-copy-md" disabled style="padding:3px 9px; font-size:12px;">Copy Markdown</button>
-            </div>
-            <div class="gh-comment-wrap" id="results-area">
-              <div class="gh-comment">
-                <div class="gh-comment-hdr">
-                  <div><strong>gatediff</strong><span class="bot-tag">bot</span> <span style="color:var(--muted);">commented just now</span></div>
-                  <span id="verdict-badge" class="verdict-tag">READY</span>
-                </div>
-                <div class="gh-comment-body">
-                  <div class="meta-line" id="stats-bar">Waiting for scan...</div>
-                  <div id="findings-list"></div>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Upstream Pin Drift Observed</div>
+          <div class="kpi-val" id="kpiDrift">—</div>
+          <div class="kpi-sub">Verified from live go.mod / Cargo.toml</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Private Source Egress</div>
+          <div class="kpi-val">0 Bytes</div>
+          <div class="kpi-sub">Local 12 GB GPU / CI runner execution</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Signed Snapshot Digest</div>
+          <div class="kpi-val" id="kpiSha" style="font-size:15px;padding-top:5px;">loading…</div>
+          <div class="kpi-sub" id="kpiTime">Syncing UTC timestamp…</div>
         </div>
       </div>
     </section>
 
-    <section class="sec" id="install">
+    <!-- SECTION 1: LIVE REGISTRY -->
+    <section id="registry" class="sec">
       <div class="sec-head">
-        <h2 class="sec-title">GitHub Action (30-Second Drop-In)</h2>
-        <span class="sec-note">
-          Live dogfood example: <a href="https://github.com/Laplace-Labs-inc/gatediff/pull/1" target="_blank" rel="noopener noreferrer">Laplace-Labs-inc/gatediff#1</a>
-        </span>
-      </div>
-      <div class="box">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
-          <span style="font-family:var(--mono); font-size:12.5px; color:var(--muted);">.github/workflows/gatediff.yml</span>
-          <button type="button" class="btn" id="btn-copy-action">Copy YAML</button>
+        <div>
+          <h2>1. Live Protocol Release &amp; Upstream Pin-Parity Scoreboard</h2>
+          <p>Every commit SHA, release tag, and dependency pin below is pulled directly from public GitHub repositories. Click any SHA or manifest to verify independently.</p>
         </div>
-        <pre class="yaml" id="action-yaml">name: GateDiff Security Gate
-on: [pull_request]
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  gatediff:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: Laplace-Labs-inc/gatediff@v0.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}</pre>
+        <a class="btn-secondary" href="/api/registry" target="_blank" rel="noopener">Raw JSON API ↗</a>
       </div>
-    </section>
 
-    <section class="sec" id="rules">
-      <div class="sec-head">
-        <h2 class="sec-title">Deterministic Stage-1 Rule Specification (12 Gates)</h2>
-        <span class="sec-note">Every rule targets merge-blocking security or reliability defects — zero formatting/naming rules exist</span>
+      <div class="toolbar">
+        <div class="pills" id="filterPills">
+          <button class="pill active" data-filter="all">All (26)</button>
+          <button class="pill" data-filter="op-rollups">OP Stack &amp; Rollups</button>
+          <button class="pill" data-filter="cosmos">Cosmos &amp; Appchains</button>
+          <button class="pill" data-filter="rust-l1-bridges">Rust L1 &amp; Bridges</button>
+          <button class="pill" data-filter="PIN_DRIFT_OBSERVED">Pin Drift Observed</button>
+        </div>
+        <input id="searchBox" class="search-input" type="search" placeholder="Filter repo, stack, cosmos-sdk..." aria-label="Filter indexed protocols" />
       </div>
+
       <div class="table-wrap">
-        <table class="spec">
+        <table>
           <thead>
             <tr>
-              <th>Rule ID</th>
-              <th>Severity</th>
-              <th>Scope</th>
-              <th>What It Blocks &amp; Explicit FP Guardrails</th>
+              <th>Protocol &amp; Stack</th>
+              <th>Latest Release / HEAD</th>
+              <th>Upstream Baseline &amp; Manifest Pin Parity</th>
+              <th>Status</th>
+              <th>.cart Gateway &amp; README Badge</th>
             </tr>
           </thead>
-          <tbody>
-            <tr><td><code>SEC-SQLI</code></td><td>CRITICAL</td><td>Go / TS / Py</td><td>Dynamic SQL interpolation (inline or multi-line <code>fmt.Sprintf</code>). Excludes <code>r.URL.Query()</code> and parameterized <code>$1</code>/<code>?</code> queries.</td></tr>
-            <tr><td><code>SEC-CMD</code></td><td>CRITICAL</td><td>Go / TS / Py</td><td>Shell invocation (<code>sh -c</code>, <code>shell=True</code>, <code>child_process.exec</code>) with dynamic input.</td></tr>
-            <tr><td><code>SEC-SECRET</code></td><td>CRITICAL</td><td>All</td><td>Live provider key prefixes (<code>sk-proj-</code>, <code>AKIA</code>, <code>ghp_</code>, PEM private keys). Immune to <code>description</code>/<code>container.key</code> regex FPs.</td></tr>
-            <tr><td><code>SEC-AUTH-TIMING</code></td><td>HIGH</td><td>Go / TS / Py</td><td><code>==</code>/<code>!=</code> on signature/HMAC/token vars instead of <code>hmac.Equal</code> / <code>timingSafeEqual</code> / <code>compare_digest</code>.</td></tr>
-            <tr><td><code>SEC-PATH-SSRF</code></td><td>CRITICAL</td><td>Go / TS / Py</td><td>Request-controlled path joins or outbound HTTP fetches without prefix containment or allowlist check.</td></tr>
-            <tr><td><code>SEC-XSS-EVAL</code></td><td>HIGH</td><td>TS / JS</td><td><code>innerHTML</code>, <code>dangerouslySetInnerHTML</code>, <code>eval()</code>, <code>new Function()</code> sinks.</td></tr>
-            <tr><td><code>SEC-TLS-INSECURE</code></td><td>HIGH</td><td>Go / TS / Py</td><td><code>InsecureSkipVerify: true</code>, <code>verify=False</code>, <code>rejectUnauthorized: false</code>.</td></tr>
-            <tr><td><code>BUG-ERR-SWALLOW</code></td><td>HIGH</td><td>Go / TS / Py</td><td>Discarded DB/tx/auth errors (<code>_ = db.Exec</code>, <code>_, _ = db.Exec</code>, empty <code>catch</code>, <code>except: pass</code>).</td></tr>
-            <tr><td><code>BUG-RESOURCE-LEAK</code></td><td>HIGH</td><td>Go</td><td>Unclosed <code>sql.Rows</code> / <code>http.Response.Body</code> or <code>BeginTx</code> missing <code>defer .Close()</code> / <code>Rollback()</code>.</td></tr>
-            <tr><td><code>BUG-MUTEX-LOCK</code></td><td>HIGH</td><td>Go</td><td><code>.Lock()</code> without visible <code>Unlock()</code> / <code>defer Unlock()</code> in hunk.</td></tr>
-            <tr><td><code>BUG-RUST-UNWRAP</code></td><td>HIGH</td><td>Rust</td><td><code>.unwrap()</code> on external/request values and lossy narrowing casts (<code>as u32</code>/<code>i32</code>) on accounting values.</td></tr>
-            <tr><td><code>BUG-FAILOPEN-AUTH</code></td><td>CRITICAL</td><td>Go</td><td>Error branch returning <code>true</code> on verification failure (fail-open auth bypass).</td></tr>
+          <tbody id="registryBody">
+            <tr><td colspan="5" class="mono" style="color:var(--muted);">Loading live snapshot from /api/registry...</td></tr>
           </tbody>
         </table>
       </div>
+
+      <div class="disclosure-note">
+        <strong>Responsible Disclosure &amp; Zero-FUD Policy:</strong> This public registry displays strictly factual, verifiable public Git telemetry
+        (release tags, commit SHAs, and manifest dependency pins). Any unpatched zero-day or downstream variant vulnerability uncovered by our differential
+        auditor is reported privately to the protocol's security team or Immunefi first and is only published as a technical teardown post-patch.
+      </div>
     </section>
 
-    <section class="sec" id="pro">
+    <!-- SECTION 2: ZERO-EGRESS .CART GATEWAY -->
+    <section id="gateway" class="sec">
       <div class="sec-head">
-        <h2 class="sec-title">Architecture &amp; Pro Early Access</h2>
-        <span class="sec-note">Same zero-noise contract, deeper static + verification pipeline</span>
-      </div>
-      <div class="grid-2">
-        <div class="box">
-          <div style="font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:4px;">OPEN SOURCE · v0.1 ($0)</div>
-          <strong>Stage-1 Deterministic Gate + Optional LLM Witness</strong>
-          <ul class="plain-list">
-            <li>Zero-dependency Go binary &amp; GitHub Action (<code>&lt;5 ms</code> scan)</li>
-            <li>12 precision merge-blocker rules, max 3/PR, silent when clean</li>
-            <li>Optional Stage-2 LLM witness via <code>GATEDIFF_LLM_URL</code> (local vLLM or cloud)</li>
-          </ul>
-        </div>
-        <div class="box" style="border-color: var(--ink);">
-          <div style="font-family:var(--mono); font-size:12px; color:var(--ink); font-weight:600; margin-bottom:4px;">PRO EARLY ACCESS · $49/mo FLAT UNLIMITED PRs</div>
-          <strong>Deep Rust &amp; Go IR/CFG + Falsification + PoC &amp; Patch</strong>
-          <ul class="plain-list">
-            <li>Interprocedural IR / CFG / MiniSSA / DevirtCallGraph extraction (Rust &amp; Go)</li>
-            <li>Domain-specific Falsification Probes that prove &amp; drop benign paths</li>
-            <li>Executable PoC test synthesis (<code>go test</code> / <code>cargo test</code>) + minimal patch diff</li>
-          </ul>
+        <div>
+          <h2>2. Zero-Egress Local Verification Gateway (<code>.cart</code> Architecture)</h2>
+          <p>Protocol teams cannot upload unpublished hardfork branches or private bridge PRs to third-party cloud LLM APIs. Our runtime streams only a signed <code>~1.1 MB</code> domain cartridge onto your own runner.</p>
         </div>
       </div>
 
-      <div class="box" style="margin-top:16px;">
-        <div style="font-size:14px; font-weight:700;">Request Pro Early Access (Lock $49/mo flat team pricing)</div>
-        <div style="font-size:13px; color:var(--muted); margin-top:2px;">No per-seat or per-review fees even if your team ships 100+ AI-assisted PRs/day.</div>
-        <form id="waitlist-form" class="wl-form">
-          <input id="wl-email" type="email" required aria-label="Work email" placeholder="Work email (dev@company.com)" />
-          <input id="wl-org" type="text" aria-label="GitHub org and stack" placeholder="GitHub org / stack (e.g. Go + Rust, 8 devs)" />
-          <button type="submit" class="btn btn-primary">Join Early Access</button>
-        </form>
-        <div id="wl-msg" class="msg" role="status"></div>
+      <div class="two-col">
+        <div class="card">
+          <h3>Empirically Measured Local Hardware Envelope</h3>
+          <p style="margin:0;color:var(--muted);font-size:13.5px;">
+            Measured on consumer 12 GB GPU hardware (<code>RTX 5070 Ti Laptop 12GB</code>, Apache-2.0 <code>Qwen4-35B-A3B</code> base core + deterministic AST/CFG/MiniSSA pre-filter):
+          </p>
+          <ul class="spec-list">
+            <li><span class="spec-k">Signed <code>.cart</code> payload (`.prof` + `1.58-bit` chip + `DSL`)</span><span class="spec-v">1.14 MB</span></li>
+            <li><span class="spec-k">Outbound client request (archetype header only)</span><span class="spec-v">~120 B (0 B source)</span></li>
+            <li><span class="spec-k">Resident GPU footprint (25% specialist MoE routing)</span><span class="spec-v">6.5 – 6.98 GB VRAM</span></li>
+            <li><span class="spec-k">Domain expert VRAM hit-rate (vs 79.7% generic coding)</span><span class="spec-v">96.4%</span></li>
+            <li><span class="spec-k">Downstream variant fixtures (V1–V3) &amp; citation grounding</span><span class="spec-v">3/3 (100%) · G3 100%</span></li>
+            <li><span class="spec-k">Post-job memory wipe &amp; base SHA-256 verification</span><span class="spec-v">0-bit drift verified</span></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>1-Line CI &amp; Local Release Gate (Open-Source Thin Verifier)</h3>
+          <p style="margin:0;color:var(--muted);font-size:13.5px;">
+            The thin verifier CLI &amp; GitHub Action are open source so security teams can audit zero-egress behavior directly. Private fork cartridges stream on demand with cryptographic signature checks.
+          </p>
+          <pre class="codeblock" id="cartSnippet"># 1) Run deterministic differential gate locally on any release diff
+git diff origin/main...HEAD | gatediff --stdin
+
+# 2) GitHub Actions (zero external code egress, Go stdlib binary)
+- uses: Laplace-Labs-inc/gatediff@v0.1.0
+  with:
+    github-token: ${{ secrets.GITHUB_TOKEN }}
+
+# 3) Private fork signed .cart lease (Founding Partner runners)
+cart verify --pack laplace/op-stack-diff-audit.cart --diff origin/main..HEAD</pre>
+          <div style="margin-top:10px;">
+            <button class="btn-secondary" onclick="copyText(document.getElementById('cartSnippet').textContent, 'cart_cmd_copy', 'Copied CLI &amp; Action snippet')">Copy CLI / CI Snippet</button>
+            <a class="btn-secondary" style="text-decoration:none;margin-left:6px;" href="https://github.com/Laplace-Labs-inc/gatediff/pull/1" target="_blank" rel="noopener">View Live Dogfood PR #1 ↗</a>
+          </div>
+        </div>
       </div>
     </section>
 
-    <footer>
-      <span><strong>gatediff</strong> · Built by <a href="https://github.com/Laplace-Labs-inc" target="_blank" rel="noopener noreferrer">Laplace Labs Inc.</a> (MIT License)</span>
-      <span><a href="https://github.com/Laplace-Labs-inc/gatediff" target="_blank" rel="noopener noreferrer">Source</a> · <a href="https://github.com/Laplace-Labs-inc/gatediff/pull/1" target="_blank" rel="noopener noreferrer">Live Demo PR #1</a></span>
-    </footer>
+    <!-- SECTION 3: INTERACTIVE DIFFERENTIAL WORKBENCH -->
+    <section id="workbench" class="sec">
+      <div class="sec-head">
+        <div>
+          <h2>3. Interactive Differential Upgrade Audit Workbench</h2>
+          <p>Test our deterministic protocol &amp; systems invariant gate live on Rust/Go consensus, bridge, and Cosmos keeper diffs — or paste any public GitHub PR URL.</p>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="pills">
+          <button class="pill" onclick="loadPreset('reth')">Preset 1: op-reth State-Root Prune</button>
+          <button class="pill" onclick="loadPreset('bridge')">Preset 2: Bridge Nonce Bypass</button>
+          <button class="pill" onclick="loadPreset('cosmos')">Preset 3: Cosmos Rollback &amp; Fee Rounding</button>
+        </div>
+      </div>
+
+      <div class="wb-grid">
+        <div class="pane">
+          <div class="pane-head">
+            <span>INPUT — UNIFIED DIFF OR PUBLIC GITHUB PR URL</span>
+            <span style="color:var(--muted);">Max 3 blockers · 0 style nits</span>
+          </div>
+          <div class="pane-body">
+            <div class="row-in">
+              <input id="prUrlInput" class="text-in" type="url" placeholder="https://github.com/Laplace-Labs-inc/gatediff/pull/1" />
+              <button class="btn-secondary" onclick="scanPRUrl()">Scan PR URL</button>
+            </div>
+            <textarea id="diffInput" class="diff-in" spellcheck="false"></textarea>
+            <div class="row-in" style="justify-content:space-between;align-items:center;">
+              <span class="mono" style="color:var(--muted);" id="scanMeta">Ready</span>
+              <button class="btn-primary" onclick="scanDiff()">Run Deterministic Gate</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane">
+          <div class="pane-head">
+            <span>OUTPUT — gatediff[bot] MERGE GATE VERDICT</span>
+            <button class="btn-mini" style="margin:0;" onclick="copyMarkdown()">Copy PR Markdown</button>
+          </div>
+          <div class="pane-body" id="scanOutput">
+            <div class="mono" style="color:var(--muted);">Click a preset or run a diff to inspect verified merge blockers.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: FOUNDING PROTOCOL PARTNER PILOT -->
+    <section id="pilot" class="sec">
+      <div class="sec-head">
+        <div>
+          <h2>4. Founding Protocol Design Partner Pilot (5 Slots)</h2>
+          <p>Public registry &amp; open-source repo Action are <strong>$0 forever</strong>. Private fork &amp; pre-release upgrade protection is flat-rate with zero per-seat or per-PR token bills.</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Founding Protocol Partner — $500–$1,500 / mo Flat</h3>
+          <p style="margin:0;color:var(--muted);font-size:13.5px;">Built for L1 foundations, OP Stack / Cosmos fork teams, cross-chain bridges, and institutional validators.</p>
+          <ul class="spec-list">
+            <li><span class="spec-k">Private Fork Zero-Egress <code>.cart</code> Stream</span><span class="spec-v">Unlimited PRs / CI</span></li>
+            <li><span class="spec-k">Custom <code>Protocol Invariant DSL</code> Pack</span><span class="spec-v">Tailored to your repo</span></li>
+            <li><span class="spec-k">T=0 Upstream Security Patch-Variant Feed</span><span class="spec-v">reth / op-geth / cosmos-sdk</span></li>
+            <li><span class="spec-k">Signed Release Attestation &amp; Registry Badge</span><span class="spec-v">Included</span></li>
+            <li><span class="spec-k">Direct Founder Engineering SLA</span><span class="spec-v">&lt; 24h response</span></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Request Pilot Onboarding or Custom Chain Indexing</h3>
+          <form id="pilotForm" onsubmit="submitPilot(event)">
+            <div class="form-grid">
+              <div class="field">
+                <label for="fEmail">Work Email *</label>
+                <input id="fEmail" type="email" required placeholder="security@yourprotocol.xyz" />
+              </div>
+              <div class="field">
+                <label for="fOrg">Protocol / Organization</label>
+                <input id="fOrg" type="text" placeholder="e.g. Example Rollup Foundation" />
+              </div>
+              <div class="field">
+                <label for="fRepo">GitHub Repo or Upstream Fork</label>
+                <input id="fRepo" type="text" placeholder="e.g. OP Stack / Cosmos SDK / Rust L1" />
+              </div>
+              <div class="field">
+                <label for="fTier">Interest</label>
+                <select id="fTier">
+                  <option value="founding_pilot_500_1500">Founding Partner Pilot ($500–$1,500/mo)</option>
+                  <option value="index_my_chain">Add Our Public Repo to Registry (Free)</option>
+                  <option value="private_dsl_audit">One-Time Differential Upgrade Audit</option>
+                </select>
+              </div>
+            </div>
+            <div class="field" style="margin-top:10px;">
+              <label for="fPain">Primary Security / Upgrade Bottleneck (Optional)</label>
+              <input id="fPain" type="text" placeholder="e.g. tracking upstream op-reth/cosmos-sdk patches across custom fork" />
+            </div>
+            <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <button class="btn-primary" type="submit">Request Onboarding</button>
+              <span id="pilotMsg" class="mono" style="font-size:12px;color:var(--pass-ink);"></span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
   </main>
 
+  <footer class="wrap">
+    <div><strong>Laplace Labs Inc.</strong> — GateDiff &amp; Live Protocol Integrity Registry</div>
+    <div class="mono">
+      <a href="/api/registry" target="_blank" rel="noopener">/api/registry</a> ·
+      <a href="/api/badge/paradigmxyz/reth.svg" target="_blank" rel="noopener">/api/badge/{owner}/{repo}.svg</a> ·
+      <a href="https://github.com/Laplace-Labs-inc/gatediff" target="_blank" rel="noopener">Laplace-Labs-inc/gatediff</a>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast"></div>
+
   <script>
-    const SAMPLES = {
-      go: `diff --git a/internal/auth/handler.go b/internal/auth/handler.go
---- a/internal/auth/handler.go
-+++ b/internal/auth/handler.go
-@@ -36,6 +36,20 @@ func HandleLogin(db *sql.DB, w http.ResponseWriter, r *http.Request) {
-+    user := r.URL.Query().Get("user")
-+    query := fmt.Sprintf("SELECT id, role FROM users WHERE email = '%s'", user)
-+    rows, err := db.Query(query)
-+    if err != nil {
-+        return
-+    }
-+    token := r.Header.Get("X-Webhook-Signature")
-+    if token == expectedSecret {
-+        _, _ = db.Exec("UPDATE users SET last_login = NOW() WHERE email = $1", user)
-+    }
-+    var description = "standard login handler"
-+    log.Println(description)
+    let registryEntries = [];
+    let activeFilter = "all";
+    let lastMarkdown = "";
+
+    const PRESETS = {
+      reth: `diff --git a/crates/state/src/prune.rs b/crates/state/src/prune.rs
+--- a/crates/state/src/prune.rs
++++ b/crates/state/src/prune.rs
+@@ -40,4 +40,8 @@ impl StateOverlay {
+     pub fn prune_below(&mut self, height: u64) {
++        let _prev = self.cached_derived_root;
++        self.block_states.retain(|h, _| *h >= height);
+     }
  }`,
-      ts: `diff --git a/src/checkout/webhook.ts b/src/checkout/webhook.ts
---- a/src/checkout/webhook.ts
-+++ b/src/checkout/webhook.ts
-@@ -12,6 +12,15 @@ export function handleStripeWebhook(req: Request, expectedSig: string) {
-+  const sig = req.headers.get("stripe-signature") || "";
-+  if (sig === expectedSig) {
-+    return { ok: true };
-+  }
-+  const bannerHtml = req.query.banner as string;
-+  document.getElementById("notice")!.innerHTML = bannerHtml;
-+  const liveKey = "sk-proj-1234567890abcdef1234567890abcdef";
-+  return { ok: false, liveKey };
+      bridge: `diff --git a/crates/bridge/src/vault.rs b/crates/bridge/src/vault.rs
+--- a/crates/bridge/src/vault.rs
++++ b/crates/bridge/src/vault.rs
+@@ -12,4 +12,11 @@ impl BridgeVault {
+     pub fn claim(&mut self, msg: BridgeMsg) -> Result<(), Err> {
++        if self.relayer_allowlist.contains(&msg.sender) {
++            return self.unlock_tokens(msg.recipient, msg.amount);
++        }
++        self.verify_quorum(&msg)?;
++        self.claimed_nonces.insert(msg.nonce);
++        self.unlock_tokens(msg.recipient, msg.amount)
+     }
  }`,
-      rs: `diff --git a/src/transfer.rs b/src/transfer.rs
---- a/src/transfer.rs
-+++ b/src/transfer.rs
-@@ -20,4 +20,10 @@ pub fn process_transfer(req_amount: Option<u64>) -> u32 {
-+    let amount = req_amount.unwrap();
-+    let truncated = amount as u32;
-+    truncated
- }
-diff --git a/api/upload.py b/api/upload.py
---- a/api/upload.py
-+++ b/api/upload.py
-@@ -8,4 +8,9 @@ def download_file(request):
-+    filename = request.args.get("file")
-+    target = os.path.join("/var/data/uploads", filename)
-+    return open(target, "rb").read()`,
-      clean: `diff --git a/internal/config/meta.go b/internal/config/meta.go
---- a/internal/config/meta.go
-+++ b/internal/config/meta.go
-@@ -10,4 +10,12 @@ func DescribeContainer(container KeyMeta) string {
-+    // Classic regex scanner FPs: "description" (DES) and "container.key" (Private Key)
-+    description := "healthy production service"
-+    if container.key != "" && hmac.Equal([]byte(sig), []byte(expected)) {
-+        return description + ":" + container.key
+      cosmos: `diff --git a/x/settlement/keeper/settle.go b/x/settlement/keeper/settle.go
+--- a/x/settlement/keeper/settle.go
++++ b/x/settlement/keeper/settle.go
+@@ -20,3 +20,10 @@ func (k *Keeper) Settle(ctx Context, from, to Addr, amount uint64, bps uint64) error {
++    fee := (amount / 10000) * bps
++    k.SetPoolBalance(ctx, from, amount-fee)
++    if err := k.router.DispatchIBC(ctx, to, amount-fee); err != nil {
++        return err
 +    }
-+    return description
++    return nil
  }`
     };
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { t.style.display = "none"; }, 2400);
+    }
 
     function track(ev) {
       fetch("/api/event", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: ev }),
-        keepalive: true,
+        body: JSON.stringify({ event: ev })
       }).catch(() => {});
     }
 
-    let lastMarkdown = "";
-    const diffInput = document.getElementById("diff-input");
-    const prUrlInput = document.getElementById("pr-url");
-    const statsBar = document.getElementById("stats-bar");
-    const verdictBadge = document.getElementById("verdict-badge");
-    const findingsList = document.getElementById("findings-list");
-    const copyBtn = document.getElementById("btn-copy-md");
-    const tabIds = ["sample-go", "sample-ts", "sample-rs", "sample-clean"];
-
-    function setActiveTab(activeId) {
-      tabIds.forEach((id) => {
-        document.getElementById(id).classList.toggle("active", id === activeId);
-      });
+    function copyText(txt, ev, msg) {
+      navigator.clipboard.writeText(txt).then(() => {
+        if (ev) track(ev);
+        showToast(msg || "Copied to clipboard");
+      }).catch(() => showToast("Copy failed"));
     }
 
-    diffInput.value = SAMPLES.go;
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
 
-    document.getElementById("gh-link").onclick = () => track("github_click");
-    document.getElementById("btn-copy-action").onclick = async () => {
-      await navigator.clipboard.writeText(document.getElementById("action-yaml").textContent);
-      track("action_copy");
-      const b = document.getElementById("btn-copy-action");
-      b.textContent = "Copied";
-      setTimeout(() => { b.textContent = "Copy YAML"; }, 1600);
-    };
+    function fmtDate(iso) {
+      if (!iso) return "";
+      return String(iso).slice(0, 10);
+    }
 
-    document.getElementById("sample-go").onclick = () => { track("sample_click"); setActiveTab("sample-go"); diffInput.value = SAMPLES.go; prUrlInput.value = ""; runScan(false); };
-    document.getElementById("sample-ts").onclick = () => { track("sample_click"); setActiveTab("sample-ts"); diffInput.value = SAMPLES.ts; prUrlInput.value = ""; runScan(false); };
-    document.getElementById("sample-rs").onclick = () => { track("sample_click"); setActiveTab("sample-rs"); diffInput.value = SAMPLES.rs; prUrlInput.value = ""; runScan(false); };
-    document.getElementById("sample-clean").onclick = () => { track("sample_click"); setActiveTab("sample-clean"); diffInput.value = SAMPLES.clean; prUrlInput.value = ""; runScan(false); };
-    document.getElementById("btn-scan").onclick = () => runScan(false);
-    document.getElementById("btn-scan-url").onclick = () => runScan(true);
+    function renderRegistry() {
+      const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
+      const filtered = registryEntries.filter(e => {
+        if (activeFilter !== "all") {
+          if (activeFilter === "PIN_DRIFT_OBSERVED") {
+            if (e.parity_status !== "PIN_DRIFT_OBSERVED") return false;
+          } else if (e.cluster !== activeFilter) {
+            return false;
+          }
+        }
+        if (!q) return true;
+        return (e.name + " " + e.repo + " " + e.stack + " " + e.pin_summary + " " + e.latest_tag + " " + e.cartridge_id).toLowerCase().includes(q);
+      });
 
-    copyBtn.onclick = async () => {
-      if (!lastMarkdown) return;
-      await navigator.clipboard.writeText(lastMarkdown);
-      track("copy_md");
-      copyBtn.textContent = "Copied";
-      setTimeout(() => { copyBtn.textContent = "Copy Markdown"; }, 1600);
-    };
+      const tbody = document.getElementById("registryBody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="mono" style="color:var(--muted);">No indexed protocols match this filter.</td></tr>`;
+        return;
+      }
 
-    async function runScan(useUrl) {
-      const payload = useUrl ? { pr_url: prUrlInput.value.trim() } : { diff: diffInput.value };
-      statsBar.textContent = "Running deterministic gate...";
-      verdictBadge.textContent = "SCANNING";
-      verdictBadge.className = "verdict-tag";
-      findingsList.innerHTML = "";
+      tbody.innerHTML = filtered.map(e => {
+        const badgeMd = `![Laplace Registry](https://gatediff.laplace-labs.com/api/badge/${e.repo}.svg)`;
+        const cartCmd = `cart verify --pack ${e.cartridge_id} --repo ${e.repo}`;
+        const manifestLink = e.manifest_url
+          ? ` <a class="mono" style="font-size:11px;" href="${esc(e.manifest_url)}" target="_blank" rel="noopener">[${esc(e.manifest_file)}]</a>`
+          : "";
+        return `<tr>
+          <td>
+            <div class="proto-name"><a href="${esc(e.html_url)}" target="_blank" rel="noopener">${esc(e.name)}</a></div>
+            <div class="proto-meta">${esc(e.repo)} · ${esc(e.stack)} · ★${Number(e.stars || 0).toLocaleString()}</div>
+          </td>
+          <td class="mono">
+            <div><a href="${esc(e.release_url)}" target="_blank" rel="noopener">${esc(e.latest_tag)}</a></div>
+            <div class="proto-meta">HEAD <a href="${esc(e.head_url)}" target="_blank" rel="noopener">${esc(e.head_sha)}</a> · ${esc(fmtDate(e.head_date))}</div>
+          </td>
+          <td>
+            <div class="mono" style="font-size:12px;">${esc(e.pin_summary)}${manifestLink}</div>
+          </td>
+          <td>
+            <span class="status-pill st-${esc(e.parity_status)}">${esc(e.parity_status)}</span>
+          </td>
+          <td>
+            <div class="mono" style="font-size:11px;color:var(--muted);">${esc(e.cartridge_id)}</div>
+            <button class="btn-mini" onclick="copyText('${esc(badgeMd)}', 'badge_copy', 'Copied README SVG badge')">Copy Badge</button>
+            <button class="btn-mini" onclick="copyText('${esc(cartCmd)}', 'cart_cmd_copy', 'Copied cart verify command')">Copy CLI</button>
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    async function loadRegistry() {
       try {
-        const res = await fetch("/api/scan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          verdictBadge.textContent = "ERROR";
-          statsBar.textContent = "Error: " + (data.error || "scan failed");
-          return;
-        }
-        lastMarkdown = data.markdown || "";
-        copyBtn.disabled = !lastMarkdown;
-        verdictBadge.textContent = data.verdict;
-        verdictBadge.className = "verdict-tag " + data.verdict;
-        statsBar.textContent =
-          "Blockers: " + data.findings.length + "/3 · Style nits posted: 0 (~" +
-          data.suppressed_nits_count + " suppressed) · " + data.files_scanned +
-          " file(s) (+" + data.added_lines_scanned + " lines) · " + data.latency_ms + " ms";
-
-        if (data.findings.length === 0) {
-          findingsList.innerHTML =
-            '<div style="padding:12px;border:1px solid var(--pass-border);background:var(--pass-bg);border-radius:4px;color:var(--pass-ink);font-size:13px;">' +
-            '<strong>PASS_CLEAN — 0 merge-blockers detected.</strong><br/>In GitHub Actions, GateDiff posts 0 comments on clean PRs so engineers never tune it out.' +
-            '</div>';
-          return;
-        }
-        findingsList.innerHTML = data.findings.map((f, idx) => `
-          <div class="finding ${escapeHtml(f.severity)}">
-            <div class="finding-top">
-              <div><span class="sev-badge ${escapeHtml(f.severity)}">${escapeHtml(f.severity)}</span> <strong style="margin-left:4px;">${idx + 1}. ${escapeHtml(f.title)}</strong></div>
-              <span class="loc">${escapeHtml(f.rule_id)} · ${escapeHtml(f.file)}:${f.line}</span>
-            </div>
-            <code class="code-line">${escapeHtml(f.code_snippet)}</code>
-            <div class="finding-detail"><strong>Why blocker:</strong> ${escapeHtml(f.why_blocker)}</div>
-            <div class="finding-fix"><strong>Fix:</strong> ${escapeHtml(f.fix_suggestion)}</div>
-          </div>
-        `).join("");
+        const res = await fetch("/api/registry");
+        const snap = await res.json();
+        registryEntries = snap.entries || [];
+        document.getElementById("kpiTotal").textContent = String(snap.total_protocols || registryEntries.length);
+        document.getElementById("kpiDrift").textContent = String((snap.status_counts || {}).PIN_DRIFT_OBSERVED || 0);
+        document.getElementById("kpiSha").textContent = (snap.registry_sha256 || "").slice(0, 16) + "…";
+        document.getElementById("kpiTime").textContent = "Synced " + (snap.generated_at || "");
+        renderRegistry();
       } catch (err) {
-        verdictBadge.textContent = "ERROR";
-        statsBar.textContent = "Network error: " + String(err);
+        document.getElementById("registryBody").innerHTML = `<tr><td colspan="5" class="mono" style="color:var(--crit-ink);">Failed to load /api/registry</td></tr>`;
       }
     }
 
-    document.getElementById("waitlist-form").onsubmit = async (e) => {
+    document.getElementById("filterPills").addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".pill");
+      if (!btn) return;
+      document.querySelectorAll("#filterPills .pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.filter || "all";
+      track("registry_filter");
+      renderRegistry();
+    });
+    document.getElementById("searchBox").addEventListener("input", renderRegistry);
+
+    function loadPreset(key) {
+      document.getElementById("diffInput").value = PRESETS[key] || "";
+      document.getElementById("prUrlInput").value = "";
+      track("preset_l1_click");
+      scanDiff();
+    }
+
+    function renderScanResult(r) {
+      lastMarkdown = r.markdown || "";
+      document.getElementById("scanMeta").textContent = `${r.verdict} · ${r.files_scanned} file(s) · +${r.added_lines_scanned} lines · ${r.latency_ms}ms`;
+      const out = document.getElementById("scanOutput");
+      if (!r.findings || !r.findings.length) {
+        out.innerHTML = `<div class="pass-box">PASS_CLEAN — 0 merge-blocker invariants violated (${r.latency_ms}ms · ~${r.suppressed_nits_count || 0} style nits suppressed).</div>`;
+        return;
+      }
+      out.innerHTML = r.findings.map((f, i) => `
+        <div class="finding-box ${esc(f.severity)}">
+          <div class="finding-title">${i+1}. [${esc(f.severity)}] ${esc(f.title)}</div>
+          <div class="finding-meta">${esc(f.rule_id)} · ${esc(f.file)}:${esc(f.line)} · gate=${esc(f.verified_by)}</div>
+          <div class="mono" style="background:rgba(0,0,0,0.04);padding:5px 7px;border-radius:4px;margin-bottom:6px;">${esc(f.code_snippet)}</div>
+          <div style="font-size:12.5px;margin-bottom:4px;"><strong>Blocker:</strong> ${esc(f.why_blocker)}</div>
+          <div style="font-size:12.5px;"><strong>Fix:</strong> ${esc(f.fix_suggestion)}</div>
+        </div>
+      `).join("");
+    }
+
+    async function scanDiff() {
+      const diff = document.getElementById("diffInput").value;
+      if (!diff.trim()) return;
+      document.getElementById("scanMeta").textContent = "Scanning…";
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ diff })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("scanOutput").innerHTML = `<div class="finding-box">${esc(data.error || "Scan failed")}</div>`;
+        return;
+      }
+      renderScanResult(data);
+    }
+
+    async function scanPRUrl() {
+      const pr_url = document.getElementById("prUrlInput").value.trim();
+      if (!pr_url) return;
+      document.getElementById("scanMeta").textContent = "Fetching public GitHub PR diff…";
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pr_url })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("scanOutput").innerHTML = `<div class="finding-box">${esc(data.error || "PR fetch failed")}</div>`;
+        return;
+      }
+      renderScanResult(data);
+    }
+
+    function copyMarkdown() {
+      if (!lastMarkdown) return showToast("Run a scan first");
+      copyText(lastMarkdown, "copy_md", "Copied PR Markdown comment");
+    }
+
+    async function submitPilot(e) {
       e.preventDefault();
-      const msg = document.getElementById("wl-msg");
-      msg.className = "msg";
-      msg.textContent = "Submitting...";
+      const msg = document.getElementById("pilotMsg");
+      msg.textContent = "Submitting…";
+      const payload = {
+        email: document.getElementById("fEmail").value.trim(),
+        org: document.getElementById("fOrg").value.trim(),
+        repo: document.getElementById("fRepo").value.trim(),
+        tier: document.getElementById("fTier").value,
+        pain: document.getElementById("fPain").value.trim()
+      };
       const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: document.getElementById("wl-email").value,
-          org: document.getElementById("wl-org").value,
-        }),
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (res.ok) {
-        msg.className = "msg ok";
-        msg.textContent = data.message;
-        document.getElementById("wl-email").value = "";
-        document.getElementById("wl-org").value = "";
-      } else {
-        msg.className = "msg err";
-        msg.textContent = data.error || "Failed";
+      if (!res.ok) {
+        msg.style.color = "var(--crit-ink)";
+        msg.textContent = data.error || "Submission failed";
+        return;
       }
-    };
-
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      msg.style.color = "var(--pass-ink)";
+      msg.textContent = data.message || "Request saved.";
+      document.getElementById("pilotForm").reset();
     }
 
-    runScan(false);
+    loadRegistry();
+    loadPreset("reth");
   </script>
 </body>
 </html>

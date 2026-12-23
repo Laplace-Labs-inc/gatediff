@@ -17,11 +17,17 @@ echo "[2/4] Packaging GateDiff binary..."
 tar -czf "$TARBALL" -C "$ROOT_DIR/dist" gatediff-server
 
 echo "[3/4] Uploading release to $INSTANCE ($ZONE)..."
-gcloud compute scp --project="$PROJECT" --zone="$ZONE" --quiet \
-  "$TARBALL" "${INSTANCE}:/tmp/gatediff-release.tar.gz"
+SSH_FLAGS=()
+if ! gcloud compute scp --project="$PROJECT" --zone="$ZONE" --quiet \
+  "$TARBALL" "${INSTANCE}:/tmp/gatediff-release.tar.gz" 2>/dev/null; then
+  echo "  -> Direct SCP unavailable; using IAP tunnel..."
+  SSH_FLAGS=(--tunnel-through-iap)
+  gcloud compute scp --project="$PROJECT" --zone="$ZONE" --tunnel-through-iap --quiet \
+    "$TARBALL" "${INSTANCE}:/tmp/gatediff-release.tar.gz"
+fi
 
 echo "[4/4] Installing isolated gatediff.service on $INSTANCE..."
-gcloud compute ssh "$INSTANCE" --project="$PROJECT" --zone="$ZONE" --quiet --command="
+gcloud compute ssh "$INSTANCE" --project="$PROJECT" --zone="$ZONE" "${SSH_FLAGS[@]}" --quiet --command="
   set -euo pipefail
   id -u gatediff >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin gatediff
   sudo mkdir -p /opt/gatediff /var/lib/gatediff /etc/gatediff

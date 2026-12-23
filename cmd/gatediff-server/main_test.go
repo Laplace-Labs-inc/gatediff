@@ -83,4 +83,29 @@ func TestServerScanWaitlistMetricsAndSecurityHeaders(t *testing.T) {
 	if snap.WaitlistCount != 1 || snap.Counts["action_copy"] != 1 {
 		t.Fatalf("unexpected metrics snapshot: %+v", snap)
 	}
+
+	// 6. Live Protocol Registry API check
+	regResp, err := http.Get(ts.URL + "/api/registry")
+	if err != nil || regResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/registry failed: err=%v status=%v", err, regResp)
+	}
+	var regOut struct {
+		TotalProtocols int    `json:"total_protocols"`
+		RegistrySHA256 string `json:"registry_sha256"`
+	}
+	_ = json.NewDecoder(regResp.Body).Decode(&regOut)
+	_ = regResp.Body.Close()
+	if regOut.TotalProtocols != 26 || len(regOut.RegistrySHA256) != 64 {
+		t.Fatalf("unexpected /api/registry payload: %+v", regOut)
+	}
+
+	// 7. Dynamic SVG Badge check
+	badgeResp, err := http.Get(ts.URL + "/api/badge/paradigmxyz/reth.svg")
+	if err != nil || badgeResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/badge/paradigmxyz/reth.svg failed: err=%v status=%v", err, badgeResp)
+	}
+	if ct := badgeResp.Header.Get("Content-Type"); ct != "image/svg+xml; charset=utf-8" {
+		t.Fatalf("unexpected badge content-type: %s", ct)
+	}
+	_ = badgeResp.Body.Close()
 }

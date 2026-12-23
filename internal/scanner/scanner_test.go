@@ -92,3 +92,82 @@ diff --git a/src/math.rs b/src/math.rs
 		t.Fatalf("missing expected rules, got %+v", rules)
 	}
 }
+
+func TestScanDetectsL1ProtocolInvariantsAndSuppressesSafeGuards(t *testing.T) {
+	vulnDiff := `diff --git a/crates/state/src/prune.rs b/crates/state/src/prune.rs
+--- a/crates/state/src/prune.rs
++++ b/crates/state/src/prune.rs
+@@ -40,4 +40,8 @@ impl StateOverlay {
+     pub fn prune_below(&mut self, height: u64) {
++        let _prev = self.cached_derived_root;
++        self.block_states.retain(|h, _| *h >= height);
+     }
+ }
+diff --git a/crates/bridge/src/vault.rs b/crates/bridge/src/vault.rs
+--- a/crates/bridge/src/vault.rs
++++ b/crates/bridge/src/vault.rs
+@@ -12,4 +12,11 @@ impl BridgeVault {
+     pub fn claim(&mut self, msg: BridgeMsg) -> Result<(), Err> {
++        if self.relayer_allowlist.contains(&msg.sender) {
++            return self.unlock_tokens(msg.recipient, msg.amount);
++        }
++        self.verify_quorum(&msg)?;
++        self.claimed_nonces.insert(msg.nonce);
++        self.unlock_tokens(msg.recipient, msg.amount)
+     }
+ }
+diff --git a/x/settlement/keeper/settle.go b/x/settlement/keeper/settle.go
+--- a/x/settlement/keeper/settle.go
++++ b/x/settlement/keeper/settle.go
+@@ -20,3 +20,10 @@ func (k *Keeper) Settle(ctx Context, from, to Addr, amount uint64, bps uint64) error {
++    fee := (amount / 10000) * bps
++    k.SetPoolBalance(ctx, from, amount-fee)
++    if err := k.router.DispatchIBC(ctx, to, amount-fee); err != nil {
++        return err
++    }
++    return nil
+ }
+`
+	report := Scan(context.Background(), vulnDiff, LLMConfig{})
+	if report.Verdict != "BLOCK_MERGE" {
+		t.Fatalf("expected BLOCK_MERGE on L1 protocol bugs, got %s", report.Verdict)
+	}
+	if report.TotalCandidates < 4 {
+		t.Fatalf("expected >=4 L1 candidates before max-3 cap, got %d (%+v)", report.TotalCandidates, report.Findings)
+	}
+	foundRules := map[string]bool{}
+	for _, f := range report.Findings {
+		foundRules[f.RuleID] = true
+	}
+	if !foundRules["L1-SL-CACHE-ROOT"] || !foundRules["L1-AV-FASTPATH-BYPASS"] {
+		t.Fatalf("expected CRITICAL L1 rules prioritized, got %+v", report.Findings)
+	}
+
+	safeDiff := `diff --git a/crates/state/src/prune.rs b/crates/state/src/prune.rs
+--- a/crates/state/src/prune.rs
++++ b/crates/state/src/prune.rs
+@@ -40,4 +40,8 @@ impl StateOverlay {
+     pub fn prune_below(&mut self, height: u64) {
++        self.block_states.retain(|h, _| *h >= height);
++        self.cached_derived_root = None;
+     }
+ }
+diff --git a/x/settlement/keeper/settle.go b/x/settlement/keeper/settle.go
+--- a/x/settlement/keeper/settle.go
++++ b/x/settlement/keeper/settle.go
+@@ -20,3 +20,11 @@ func (k *Keeper) Settle(ctx Context, from, to Addr, amount uint64, bps uint64) error {
++    cacheCtx, write := ctx.CacheContext()
++    fee := (amount * bps) / 10000
++    k.SetPoolBalance(cacheCtx, from, amount-fee)
++    if err := k.router.DispatchIBC(cacheCtx, to, amount-fee); err != nil {
++        return err
++    }
++    write()
++    return nil
+ }
+`
+	safeReport := Scan(context.Background(), safeDiff, LLMConfig{})
+	if safeReport.Verdict != "PASS_CLEAN" || len(safeReport.Findings) != 0 {
+		t.Fatalf("expected PASS_CLEAN when CacheContext & cached_derived_root=None present, got %+v", safeReport.Findings)
+	}
+}

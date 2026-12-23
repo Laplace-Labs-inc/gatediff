@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"gatediff/internal/githubpr"
+	"gatediff/internal/registry"
 	"gatediff/internal/scanner"
 )
 
@@ -98,6 +99,8 @@ func (a *appServer) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
 	mux.HandleFunc("GET /", a.handleIndex)
+	mux.HandleFunc("GET /api/registry", a.handleRegistry)
+	mux.HandleFunc("GET /api/badge/{owner}/{repo}", a.handleBadge)
 	mux.HandleFunc("POST /api/scan", a.handleScan)
 	mux.HandleFunc("POST /api/waitlist", a.handleWaitlist)
 	mux.HandleFunc("POST /api/event", a.handleEvent)
@@ -172,6 +175,35 @@ func (a *appServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+func (a *appServer) handleRegistry(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if !a.limiter.allow("registry:"+ip, 120, time.Minute) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate limit exceeded"})
+		return
+	}
+	snap, err := registry.LoadSnapshot()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to load protocol registry snapshot"})
+		return
+	}
+	if !isBotUA(r.UserAgent()) {
+		a.incMetric("registry_view", "")
+	}
+	w.Header().Set("Cache-Control", "public, max-age=120")
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (a *appServer) handleBadge(w http.ResponseWriter, r *http.Request) {
+	owner := strings.TrimSpace(r.PathValue("owner"))
+	repo := strings.TrimSpace(r.PathValue("repo"))
+	svg, _ := registry.RenderBadgeSVG(owner, repo)
+	a.incMetric("badge_fetch", "")
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(svg)
+}
+
 func (a *appServer) handleScan(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !a.limiter.allow("scan:"+ip, 30, time.Minute) {
@@ -235,7 +267,7 @@ func (a *appServer) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Event {
-	case "copy_md", "github_click", "action_copy", "sample_click":
+	case "copy_md", "github_click", "action_copy", "sample_click", "registry_filter", "cart_cmd_copy", "badge_copy", "preset_l1_click":
 		a.incMetric(req.Event, "")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
@@ -272,6 +304,8 @@ func (a *appServer) handleWaitlist(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email    string `json:"email"`
 		Org      string `json:"org"`
+		Repo     string `json:"repo"`
+		Tier     string `json:"tier"`
 		TeamSize string `json:"team_size"`
 		Pain     string `json:"pain"`
 	}
@@ -289,6 +323,8 @@ func (a *appServer) handleWaitlist(w http.ResponseWriter, r *http.Request) {
 		"created_at": time.Now().UTC().Format(time.RFC3339),
 		"email":      email,
 		"org":        strings.TrimSpace(req.Org),
+		"repo":       strings.TrimSpace(req.Repo),
+		"tier":       strings.TrimSpace(req.Tier),
 		"team_size":  strings.TrimSpace(req.TeamSize),
 		"pain":       strings.TrimSpace(req.Pain),
 	}
@@ -297,10 +333,11 @@ func (a *appServer) handleWaitlist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.incMetric("waitlist_submit", "")
-	a.notifyTelegram(fmt.Sprintf("[GateDiff] New Early Access Signup!\n- Email: %s\n- Org/Note: %s", email, strings.TrimSpace(req.Org)))
+	a.notifyTelegram(fmt.Sprintf("[Laplace Registry / GateDiff] New Founding Protocol Partner Request!\n- Email: %s\n- Org: %s\n- Repo/Stack: %s\n- Tier: %s\n- Note: %s",
+		email, strings.TrimSpace(req.Org), strings.TrimSpace(req.Repo), strings.TrimSpace(req.Tier), strings.TrimSpace(req.Pain)))
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ok":      true,
-		"message": "You're on the GateDiff Early Access list ($49/mo flat founder rate locked).",
+		"message": "Founding Protocol Partner request received. We will follow up directly with your stack's zero-egress .cart onboarding link.",
 	})
 }
 

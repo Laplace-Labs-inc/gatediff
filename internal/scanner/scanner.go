@@ -88,6 +88,23 @@ var (
 
 	// 12. BUG-FAILOPEN-AUTH
 	reFailOpen = regexp.MustCompile(`(?i)if\s+err\s*!=\s*nil\s*\{\s*return\s+true\b`)
+
+	// 13. L1-SL-CACHE-ROOT (state prune/reorg mutating block/trie map without invalidating cached derived root)
+	reL1PruneMutate = regexp.MustCompile(`\b(?:block_states|state_cache|trie_overlay|blocks)\.(?:retain|remove|truncate|drain)\s*\(`)
+	reL1RootField   = regexp.MustCompile(`\b(?:cached_derived_root|cached_state_root|derived_state_root)\b`)
+	reL1RootCleared = regexp.MustCompile(`\b(?:cached_derived_root|cached_state_root|derived_state_root)\s*=\s*(?:None|nil|Default::default\(\))|\binvalidate_(?:derived_)?root\s*\(`)
+
+	// 14. L1-AV-FASTPATH-BYPASS (bridge fast-path early return unlocking/minting before quorum & nonce checks)
+	reL1FastUnlock  = regexp.MustCompile(`\breturn\s+self\.(?:unlock_tokens|mint_bridged|release_escrow|credit_recipient)\s*\(`)
+	reL1BypassGuard = regexp.MustCompile(`\b(?:claimed_nonces|verify_quorum|verify_signatures)\b`)
+
+	// 15. L1-SL-GO-TX-ROLLBACK (Go keeper/settlement mutating store before fallible call without CacheContext/defer rollback)
+	reL1GoStoreWrite = regexp.MustCompile(`\b(?:k|s|st|store|keeper)\.(?:SetBalance|SubBalance|DebitAccount|SetPoolBalance|SendCoins|SetAccount|IncrementNonce)\s*\(`)
+	reL1GoFallible   = regexp.MustCompile(`if\s+err\s*:?=\s*[^;\n]+;\s*err\s*!=\s*nil`)
+	reL1GoRollback   = regexp.MustCompile(`\bCacheContext\s*\(|defer\s+[^{;\n]*(?:Rollback|Revert|Abort|Undo)\s*\(|defer\s+func\s*\(\s*\)[\s\S]*?(?:Rollback|Revert|Abort)`)
+
+	// 16. L1-AR-FEE-TRUNCATION (integer division before multiplication on fee/bps calculation)
+	reL1DivBeforeMul = regexp.MustCompile(`\(\s*[a-zA-Z0-9_.]*(?:amount|amt|fee|reward|stake|value|balance|total)[a-zA-Z0-9_.]*\s*/\s*(?:10000|10_000|1000|1_000|100|bps_denom|BPS_DENOM)\s*\)\s*\*`)
 )
 
 // Scan runs Stage-1 deterministic merge-blocker analysis + Stage-2 triage gate (+ optional LLM witness verification).
@@ -278,6 +295,44 @@ func evaluateLine(f diff.FileDiff, al diff.AddedLine, ctxText, hunkText string) 
 			"Fail-open error branch returns true on failure",
 			"Returning true when err != nil turns transient verification or parsing failures into full authentication bypasses.",
 			"Fail closed: return false, err whenever verification or parsing returns a non-nil error.")
+	}
+
+	// 13. L1-SL-CACHE-ROOT
+	if f.Language == "rust" && !f.IsTest && reL1PruneMutate.MatchString(line) &&
+		reL1RootField.MatchString(hunkText) && !reL1RootCleared.MatchString(hunkText) {
+		add("L1-SL-CACHE-ROOT", "CRITICAL", "HIGH",
+			"State prune/reorg mutates block state without invalidating cached derived root",
+			"Retaining or removing block/trie state without clearing cached_derived_root causes stale state root computation and consensus divergence after reorgs.",
+			"Explicitly invalidate cached_derived_root = None (or recompute via invalidate_root()) on every prune/reorg/unwind mutation path.")
+	}
+
+	// 14. L1-AV-FASTPATH-BYPASS
+	if f.Language == "rust" && !f.IsTest && reL1FastUnlock.MatchString(line) && reL1BypassGuard.MatchString(hunkText) {
+		trimmedLine := strings.TrimSpace(line)
+		pos := strings.Index(hunkText, trimmedLine)
+		if pos >= 0 && !reL1BypassGuard.MatchString(hunkText[:pos]) && reL1BypassGuard.MatchString(hunkText[pos:]) {
+			add("L1-AV-FASTPATH-BYPASS", "CRITICAL", "HIGH",
+				"Bridge fast-path early return unlocks/mints funds before quorum & nonce replay guard",
+				"Returning early into unlock_tokens/mint_bridged on an allowlist or relayer branch bypasses quorum signature verification and nonce replay protection.",
+				"Require verify_quorum() and claimed_nonces replay recording to dominate every unlock/mint exit path, including relayer fast paths.")
+		}
+	}
+
+	// 15. L1-SL-GO-TX-ROLLBACK
+	if f.Language == "go" && !f.IsTest && reL1GoStoreWrite.MatchString(line) &&
+		reL1GoFallible.MatchString(hunkText) && !reL1GoRollback.MatchString(hunkText) {
+		add("L1-SL-GO-TX-ROLLBACK", "HIGH", "HIGH",
+			"Go state keeper mutates persistent store before fallible call without CacheContext/rollback",
+			"Writing balances or nonces directly to persistent storage before a fallible external dispatch leaves partial corrupted state on early error return.",
+			"Execute mutations inside cacheCtx, write := ctx.CacheContext() (calling write() only on nil error) or register a defer rollback guard.")
+	}
+
+	// 16. L1-AR-FEE-TRUNCATION
+	if (f.Language == "go" || f.Language == "rust") && !f.IsTest && reL1DivBeforeMul.MatchString(line) {
+		add("L1-AR-FEE-TRUNCATION", "HIGH", "HIGH",
+			"Integer division before multiplication on fee/value calculation (rounding-to-zero)",
+			"Computing (amount / 10000) * bps truncates sub-denominator inputs to 0, enabling zero-fee spam or systematic accounting drift.",
+			"Multiply before dividing using checked wide arithmetic: (amount * bps) / 10000 (or u128 / math/big).")
 	}
 
 	return out
