@@ -52,9 +52,9 @@ jobs:
           fail-on-blocker: "false"
 ```
 
-## Open-Source Pure-Rust `cart-engine` (1.58-bit Zero-Multiply), `cart` CLI & Cloudflare Pingora Gateway
+## Open-Source Pure-Rust `cart-engine` (1.58-bit Zero-Multiply CPU AVX2 & Zero-SDK CUDA PTX), `cart` CLI & Cloudflare Pingora Gateway
 
-Everything — the from-scratch **100% Pure-Rust 1.58-bit Zero-Multiply LLM Engine** (`crates/cart-engine`, AVX2 `vpshufb`+`vpsignb` / NEON, 0 Python, 0 PyTorch), the **Zero-Egress CLI** (`crates/cart-cli`), and the **Cloudflare `Pingora 0.9.1` `.cart` Streaming Gateway** (`crates/cart-pingora-server`) — is MIT open-source Rust:
+Everything — the from-scratch **100% Pure-Rust 1.58-bit Zero-Multiply LLM Engine** (`crates/cart-engine`: AVX2 `vpshufb`+`vpsignb` CPU + native zero-`nvcc` dynamic `libcuda.so.1` embedded PTX 7.5 GPU, 0 Python, 0 PyTorch, 0 C++), the **Zero-Egress CLI** (`crates/cart-cli`), and the **Cloudflare `Pingora 0.9.1` `.cart` Streaming Gateway** (`crates/cart-pingora-server`) — is MIT open-source Rust:
 
 ```bash
 # 1) Install the Pure-Rust `cart` CLI & `cart-engine` daemon
@@ -63,14 +63,23 @@ cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli cart-e
 # 2) Initialize downloadable MIT 1.58-bit BitNet b1.58 2B4T base (TBASE01, 0 GPU required)
 cart init --tier nano
 
-# 3) Run direct 1.58-bit zero-multiply generation or live signed .cart diff verification (0 B source egress)
+# 3) Run direct 1.58-bit zero-multiply generation (`--device auto|cuda|cpu`) or live signed .cart diff verification (0 B source egress)
 cart prompt "What is the capital of France? Answer in one word."
 cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
 
-# 4) Run zero-restart <10ms .cart hot-swap daemon OR bake your own .cart locally (0 B cloud egress)
-cart-engine serve --listen 127.0.0.1:8097
+# 4) Run zero-restart .cart hot-swap daemon OR bake your own .cart locally on a single 12 GB GPU (0 B cloud egress)
+cart-engine serve --listen 127.0.0.1:8097 --device auto
 cart bake --mode hadamard --docs ./SPEC.md --privkey-file ./my.key --out ./custom.cart
+cart bake --mode bitdistill --docs ./SPEC.md --privkey-file ./my.key --out ./v3.cart
 ```
+
+### Empirical `cart-engine` & 12 GB Local `BitDistill` V3 (`v3.0.0`) Benchmarks (RTX 5070 Ti 12 GB + Ultra 9 275HX)
+- **Zero-Multiply Parity & Speedup**: Embedded PTX 7.5 (`bitlinear_gemv_0mul`, `0` integer multiply instructions in the trit loop, `0` `nvcc` / CUDA SDK) matches CPU AVX2 across all 30 layers of `microsoft/bitnet-b1.58-2B-4T` (`cos_sim = 0.999838`, exact token `60704 "Paris"`), accelerating decode **`11.3 → 122.4 tok/s` (`10.8×`)** and prefill **`4,599 → 245 ms` (`18.8×`)**.
+- **12 GB Local 2-Phase NVMe `BitDistill` V3 (`dist/seed_base_v3.cart`)**: Trained `84` Matryoshka (`r=4/8/16`, `8,650,752` trits, `46.08%` zero-sparsity) layers directly for `BitNet b1.58 2B4T` at **`3.01 GiB` peak VRAM** (`1.546 MB` Ed25519-signed `.cart` including the V2 `81,940 B` 25% MoE `routing_prof` + `Protocol DSL v4.2`).
+- **24-Case Unseen Holdout Benchmark (`12 Unseen EXPLOIT + 12 Unseen Hard-Negative SAFE`, Pure-Rust CUDA PTX)**:
+  - **Base `BitNet b1.58 2B4T` (Unmounted)**: `11/24 (45.8%)` (`TP 9/12`, `SAFE 2/12`, `p_exploit` separation `-0.0014`, `118.4 tok/s`).
+  - **Mounted V3 `.cart` (`24.21 ms` zero-restart GPU hot-swap)**: **`21/24 (87.5%)`** (**`+41.7%p`**, `TP 11/12 = 91.7%`, `SAFE 10/12 = 83.3%`, `p_exploit` separation **`+0.6772`**, **`108.2 tok/s`** with all 84 layers fused live on GPU).
+  - **CPU + GPU Hardware Cryptographic Amnesia**: **`1.21 ms`** (`RAM residual_trit_sum=0`, **`8,650,752 B` GPU VRAM zeroed & verified via L1-bypassing `ld.global.cg.u32` `gpu_residual_or=0`**).
 
 ### Live Pingora `.cart` & `TBASE01` Endpoints
 - `GET https://gatediff.laplace-labs.com/v1/models/catalog` — Downloadable `TBASE01` Tier Nano (`BitNet b1.58 2B4T`, MIT) & Tier Pro (`Strata`/`Basalt` compat) catalog

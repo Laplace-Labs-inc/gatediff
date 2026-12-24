@@ -1,12 +1,12 @@
 use std::sync::atomic::{compiler_fence, Ordering};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::format::{sha256_hex, DecodedTernaryPatch, UnpackedCartridge};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AmnesiaReceipt {
     pub wipe_us: u64,
     pub wipe_ms: f64,
@@ -17,6 +17,10 @@ pub struct AmnesiaReceipt {
     pub mlock_protected: bool,
     pub base_sha256_intact: bool,
     pub base_sha256_prefix: String,
+    #[serde(default)]
+    pub gpu_vram_wiped_bytes: usize,
+    #[serde(default)]
+    pub gpu_residual_or: u32,
 }
 
 /// Page-aligned memory arena that pins sensitive cartridge buffers in RAM (`mlock` +
@@ -216,6 +220,8 @@ impl CryptographicAmnesiaGuard {
             mlock_protected: cfg!(target_os = "linux"),
             base_sha256_intact: base_before == base_after,
             base_sha256_prefix: prefix,
+            gpu_vram_wiped_bytes: 0,
+            gpu_residual_or: 0,
         }
     }
 }

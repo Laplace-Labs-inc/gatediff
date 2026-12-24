@@ -23,7 +23,11 @@ cp "$ROOT_DIR/target/x86_64-unknown-linux-musl/release/cart-gateway" "$ROOT_DIR/
 
 echo "[3/5] Packaging binaries and base .cart seed..."
 PKG_FILES=(gatediff-server cart cart-engine cart-gateway)
-if [ -f "$SEED_V2" ]; then
+if [ -f "$ROOT_DIR/dist/seed_base_v3.cart" ]; then
+  cp "$ROOT_DIR/dist/seed_base_v3.cart" "$ROOT_DIR/dist/seed_base.cart"
+  PKG_FILES+=(seed_base.cart)
+  echo "  -> Bundled V3 .cart seed ($(stat -c%s "$ROOT_DIR/dist/seed_base.cart") B)"
+elif [ -f "$SEED_V2" ]; then
   cp "$SEED_V2" "$ROOT_DIR/dist/seed_base.cart"
   PKG_FILES+=(seed_base.cart)
   echo "  -> Bundled V2 .cart seed ($(stat -c%s "$ROOT_DIR/dist/seed_base.cart") B)"

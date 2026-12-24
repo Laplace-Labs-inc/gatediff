@@ -5,3 +5,6 @@ data/
 .env
 *.log
 *.cart
+*.tbase
+*.bake_work/
+__pycache__/

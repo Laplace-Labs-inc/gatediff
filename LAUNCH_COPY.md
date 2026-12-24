@@ -118,6 +118,10 @@ We needed a zero-egress local verifier for Rust/Go L1 & rollup security diffs (p
   - **Pure Security-Audit-Exclusive experts** (`Audit \ (Coding U Math)`): **23.4 / 64 (36.5%)** (~936 dedicated experts across 40 layers)
 - **V2 Runtime impact on 26 unseen Multi-Slice Holdout Rust/Go security packets (`reth`, `sbtc`, `sui`, `nearcore`)**:
   - 25% Generic Coding pack (`6.50 GB`): `79.5%` VRAM hit-rate, `127.7 tok/s`, `73.1%` accuracy (`3/10` TP, `16/16` benign)
+- **V3 Update — 100% Pure-Rust Zero-SDK CUDA PTX 1.58-bit Engine + 12 GB Local `BitDistill` (`v3.0.0`)**:
+  - Built a from-scratch Pure-Rust `BitNet b1.58 2B4T` engine (`crates/cart-engine`: AVX2 `vpshufb`+`vpsignb` CPU `11.3 tok/s` + zero-`nvcc` embedded PTX 7.5 GPU **`122.4 tok/s`** at `cos_sim=0.999838`, 0 integer multiplies in the trit loop).
+  - Baked an `84`-layer Matryoshka (`r=4/8/16`, `8.65M` trits) V3 `.cart` (`1.546 MB`, Ed25519) locally on a 12 GB RTX 5070 Ti at **`3.01 GiB` peak VRAM**.
+  - On 24 unseen Rust/Go security holdout diffs (`12 EXPLOIT + 12 Hard-Negative SAFE`), mounting V3 `.cart` (`24.2 ms` zero-restart GPU hot-swap) jumped accuracy from **`45.8% -> 87.5%`** (`TP 91.7%`, `SAFE 83.3%`, `p_exploit` separation `-0.0014 -> +0.6772`, `108.2 tok/s`), followed by **`1.21 ms`** CPU+GPU hardware-verified amnesia (`residual_trit_sum=0`, `gpu_residual_or=0`).
   - 25% L1 Security Audit V2 `.cart` (`6.50 GB`): **`93.9%` VRAM hit-rate**, `150.4 tok/s` (`C2`) / `220.5 tok/s` (`effort="none"`), **`76.9%` accuracy** (`4/10` TP, **`16/16 = 100%` fail-closed benign suppression**, **`26/26 = 100%` file:line grounding**, `0` truncations, `3.82 ms` memory wipe)
   - Full 100% 35B baseline (`19.1 GB`): `59.8%` VRAM hit-rate, `58.8 tok/s`, `73.1%` accuracy (`3/10` TP, `16/16` benign)
 - **Honest limitation**: Unseen multi-hop cross-shard 0-days hit a `30–40%` ceiling on the 3B-active base model itself (`Full 35B = 3/10`), so V2 ships honestly as an air-gapped FP-elimination triage & fork patch-parity gate rather than a magic 0-day oracle.

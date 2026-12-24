@@ -1,6 +1,8 @@
 pub mod bake;
 pub mod bitnet;
 pub mod compat;
+pub mod cuda;
+pub mod grammar;
 pub mod kernels;
 pub mod tbase;
 pub mod tokenizer;

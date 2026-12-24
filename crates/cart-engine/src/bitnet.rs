@@ -12,10 +12,29 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
+use crate::cuda::CudaBitNetBackend;
+use crate::grammar::VerdictGrammarGuard;
 use crate::kernels::{
     active_zero_mul_backend, bitlinear_gemv_2bpw, fwht_128_inplace, quantize_act_i8, rms_norm,
 };
 use crate::tbase::{LoadedTbaseModel, TernaryLinear2Bpw};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DevicePreference {
+    Auto,
+    Cuda,
+    Cpu,
+}
+
+impl DevicePreference {
+    pub fn from_str_opt(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "cuda" | "gpu" => Self::Cuda,
+            "cpu" => Self::Cpu,
+            _ => Self::Auto,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TpatchV3Header {
@@ -154,6 +173,7 @@ impl KvCache {
 pub struct BitNetEngine {
     pub model: LoadedTbaseModel,
     pub mounted: Option<MountedCartridge>,
+    cuda: Option<CudaBitNetBackend>,
     rope_cos: Vec<f32>,
     rope_sin: Vec<f32>,
     max_seq: usize,
@@ -164,6 +184,23 @@ pub(crate) type HarvestedKvHiddens = (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>
 
 impl BitNetEngine {
     pub fn new(model: LoadedTbaseModel, max_seq: usize) -> Self {
+        let pref = std::env::var("CART_DEVICE")
+            .map(|s| DevicePreference::from_str_opt(&s))
+            .unwrap_or(DevicePreference::Auto);
+        let safe_pref = if pref == DevicePreference::Cuda {
+            DevicePreference::Auto
+        } else {
+            pref
+        };
+        Self::new_with_device(model, max_seq, safe_pref)
+            .expect("Auto/Cpu BitNetEngine initialization is infallible")
+    }
+
+    pub fn new_with_device(
+        model: LoadedTbaseModel,
+        max_seq: usize,
+        device_pref: DevicePreference,
+    ) -> Result<Self> {
         let head_dim = model.manifest.geometry.head_dim;
         let half = head_dim / 2;
         let theta = model.manifest.geometry.rope_theta;
@@ -180,12 +217,45 @@ impl BitNetEngine {
                 rope_sin[pos * half + i] = ang.sin();
             }
         }
-        Self {
+        let cuda = match device_pref {
+            DevicePreference::Cpu => None,
+            DevicePreference::Auto => {
+                match CudaBitNetBackend::try_new(&model, &rope_cos, &rope_sin, max_seq) {
+                    Ok(opt) => opt,
+                    Err(e) => {
+                        eprintln!("[cart-engine] CUDA auto-init fallback to CPU: {e:#}");
+                        None
+                    }
+                }
+            }
+            DevicePreference::Cuda => {
+                match CudaBitNetBackend::try_new(&model, &rope_cos, &rope_sin, max_seq)? {
+                    Some(c) => Some(c),
+                    None => bail!(
+                        "--device cuda requested, but libcuda.so.1 / NVIDIA GPU is unavailable"
+                    ),
+                }
+            }
+        };
+        Ok(Self {
             model,
             mounted: None,
+            cuda,
             rope_cos,
             rope_sin,
             max_seq,
+        })
+    }
+
+    pub fn is_cuda_active(&self) -> bool {
+        self.cuda.is_some()
+    }
+
+    pub fn active_backend_name(&self) -> String {
+        if let Some(c) = &self.cuda {
+            format!("rust-cuda-ptx75-0mul ({})", c.device_name)
+        } else {
+            active_zero_mul_backend().to_string()
         }
     }
 
@@ -220,6 +290,15 @@ impl BitNetEngine {
             tpatch_v1 = Some(decoded);
         }
 
+        if let Some(cuda) = &mut self.cuda {
+            if let Some(patch) = &tpatch_v1 {
+                let _ = cuda.upload_tpatch(patch, &delta_map)?;
+            }
+            if let Some(fw) = &fastweight_kv {
+                let _ = cuda.upload_fastweight_kv(fw)?;
+            }
+        }
+
         let mount_ms = (t0.elapsed().as_micros() as f64) / 1000.0;
         self.mounted = Some(MountedCartridge {
             cartridge_id: cart_id.clone(),
@@ -234,9 +313,15 @@ impl BitNetEngine {
         Ok((cart_id, ver, mount_ms))
     }
 
-    /// Hardware-verified `< 1 ms` Cryptographic Amnesia eviction of the mounted `.cart`.
+    /// Hardware-verified `< 1 ms` Cryptographic Amnesia eviction of the mounted `.cart`
+    /// across both CPU `mlock` RAM and GPU GDDR7 VRAM.
     pub fn evict_cartridge(&mut self) -> AmnesiaReceipt {
         let base_anchor = self.model.base_sha256.clone();
+        let (gpu_wiped, gpu_res_or) = if let Some(cuda) = &mut self.cuda {
+            cuda.wipe_and_verify_vram().unwrap_or((0, 0xFFFF_FFFF))
+        } else {
+            (0, 0)
+        };
         if let Some(mut m) = self.mounted.take() {
             if let Some(mut fw) = m.fastweight_kv.take() {
                 for v in &mut fw.k_layers {
@@ -255,11 +340,14 @@ impl BitNetEngine {
                 sparsity_zero_pct: 0.0,
                 layers: Vec::new(),
             });
-            CryptographicAmnesiaGuard::wipe(
+            let mut rec = CryptographicAmnesiaGuard::wipe(
                 &mut m.unpacked,
                 &mut dummy_patch,
                 base_anchor.as_bytes(),
-            )
+            );
+            rec.gpu_vram_wiped_bytes = gpu_wiped;
+            rec.gpu_residual_or = gpu_res_or;
+            rec
         } else {
             let prefix = sha256_hex(base_anchor.as_bytes())
                 .chars()
@@ -275,6 +363,8 @@ impl BitNetEngine {
                 mlock_protected: cfg!(target_os = "linux"),
                 base_sha256_intact: true,
                 base_sha256_prefix: prefix,
+                gpu_vram_wiped_bytes: gpu_wiped,
+                gpu_residual_or: gpu_res_or,
             }
         }
     }
@@ -318,7 +408,13 @@ impl BitNetEngine {
         pos: usize,
         kv: &mut KvCache,
         capture_hiddens: Option<&mut HiddenPair>,
-    ) -> Vec<f32> {
+        compute_logits: bool,
+    ) -> Result<Vec<f32>> {
+        if capture_hiddens.is_none() {
+            if let Some(cuda) = &self.cuda {
+                return cuda.forward_token(token_id, pos, compute_logits);
+            }
+        }
         let g = &self.model.manifest.geometry;
         let d = g.hidden_size;
         let ff = g.intermediate_size;
@@ -529,11 +625,15 @@ impl BitNetEngine {
             }
         }
 
+        if !compute_logits {
+            return Ok(Vec::new());
+        }
+
         // Final RMSNorm -> Tied Q8_0 lm_head logits (parallelized across vocab via rayon)
         rms_norm(&h, &self.model.final_norm, g.rms_norm_eps, &mut x_norm);
         let scales = &self.model.embed_q8_scales;
         let data = &self.model.embed_q8_data;
-        (0..g.vocab_size)
+        Ok((0..g.vocab_size)
             .into_par_iter()
             .map(|v| {
                 let row = &data[v * d..(v + 1) * d];
@@ -543,29 +643,37 @@ impl BitNetEngine {
                 }
                 dot * scales[v]
             })
-            .collect()
+            .collect())
     }
 
     pub fn forward_last_logits(&self, token_ids: &[u32]) -> Result<Vec<f32>> {
         let g = &self.model.manifest.geometry;
-        let mut kv = KvCache::new(
-            g.num_hidden_layers,
-            g.num_key_value_heads,
-            g.head_dim,
-            self.max_seq,
-        );
+        let mut kv = if self.cuda.is_some() {
+            KvCache::new(0, g.num_key_value_heads, g.head_dim, self.max_seq)
+        } else {
+            KvCache::new(
+                g.num_hidden_layers,
+                g.num_key_value_heads,
+                g.head_dim,
+                self.max_seq,
+            )
+        };
+        let mut pos = 0usize;
         if let Some(m) = &self.mounted {
             if let Some(fw) = &m.fastweight_kv {
-                kv.load_fastweight_prefix(fw);
+                if self.cuda.is_none() {
+                    kv.load_fastweight_prefix(fw);
+                }
+                pos = fw.kept_slots.min(self.max_seq);
             }
         }
-        let mut pos = kv.len;
         let mut last_logits = Vec::new();
-        for &tid in token_ids {
+        for (idx, &tid) in token_ids.iter().enumerate() {
             if pos >= self.max_seq {
                 bail!("prompt exceeds engine max_seq ({})", self.max_seq);
             }
-            last_logits = self.forward_token(tid, pos, &mut kv, None);
+            let want_logits = idx + 1 == token_ids.len();
+            last_logits = self.forward_token(tid, pos, &mut kv, None, want_logits)?;
             pos += 1;
         }
         Ok(last_logits)
@@ -583,26 +691,32 @@ impl BitNetEngine {
         if ids.is_empty() {
             bail!("empty prompt");
         }
-        let mut kv = KvCache::new(
-            g.num_hidden_layers,
-            g.num_key_value_heads,
-            g.head_dim,
-            self.max_seq,
-        );
+        let mut kv = if self.cuda.is_some() {
+            KvCache::new(0, g.num_key_value_heads, g.head_dim, self.max_seq)
+        } else {
+            KvCache::new(
+                g.num_hidden_layers,
+                g.num_key_value_heads,
+                g.head_dim,
+                self.max_seq,
+            )
+        };
+        let mut pos = 0usize;
         if let Some(m) = &self.mounted {
             if let Some(fw) = &m.fastweight_kv {
-                kv.load_fastweight_prefix(fw);
+                if self.cuda.is_none() {
+                    kv.load_fastweight_prefix(fw);
+                }
+                pos = fw.kept_slots.min(self.max_seq);
             }
         }
 
         let t_pre = Instant::now();
-        let mut pos = kv.len;
         let mut logits = Vec::new();
-        for &tid in &ids {
-            if pos >= self.max_seq {
-                break;
-            }
-            logits = self.forward_token(tid, pos, &mut kv, None);
+        let n_prefill = ids.len().min(self.max_seq.saturating_sub(pos));
+        for (idx, &tid) in ids.iter().take(n_prefill).enumerate() {
+            let want_logits = idx + 1 == n_prefill;
+            logits = self.forward_token(tid, pos, &mut kv, None, want_logits)?;
             pos += 1;
         }
         let prefill_ms = (t_pre.elapsed().as_micros() as f64) / 1000.0;
@@ -626,7 +740,7 @@ impl BitNetEngine {
             if step + 1 == max_new_tokens || pos >= self.max_seq {
                 break;
             }
-            logits = self.forward_token(next_id, pos, &mut kv, None);
+            logits = self.forward_token(next_id, pos, &mut kv, None, true)?;
             pos += 1;
             next_id = argmax(&logits);
         }
@@ -651,13 +765,13 @@ impl BitNetEngine {
             prefill_ms: (prefill_ms * 100.0).round() / 100.0,
             decode_ms: (decode_ms * 100.0).round() / 100.0,
             decode_tok_per_sec: (decode_tps * 10.0).round() / 10.0,
-            backend: active_zero_mul_backend().to_string(),
+            backend: self.active_backend_name(),
         })
     }
 
-    /// Evaluates a Rust/Go security diff using real token-level `1.58-bit` inference (computing
-    /// calibrated `p_exploit` from exact `"EXPLOIT"` vs `"SAFE"` logit margin + generating a
-    /// concise rationale with 1st-token entropy `H_1` gear-shift).
+    /// Evaluates a Rust/Go security diff using real token-level `1.58-bit` inference with
+    /// in-decoder Verdict-First grammar enforcement (`EXPLOIT:` / `SAFE:`), calibrated
+    /// `p_exploit` from exact logit margin, and 1st-token entropy `H_1` 2-gear escalation.
     pub fn audit_diff_neural(
         &self,
         diff_snippet: &str,
@@ -669,25 +783,31 @@ impl BitNetEngine {
         );
         let ids = self.model.tokenizer.encode(&prompt);
         let g = &self.model.manifest.geometry;
-        let mut kv = KvCache::new(
-            g.num_hidden_layers,
-            g.num_key_value_heads,
-            g.head_dim,
-            self.max_seq,
-        );
+        let mut kv = if self.cuda.is_some() {
+            KvCache::new(0, g.num_key_value_heads, g.head_dim, self.max_seq)
+        } else {
+            KvCache::new(
+                g.num_hidden_layers,
+                g.num_key_value_heads,
+                g.head_dim,
+                self.max_seq,
+            )
+        };
+        let mut pos = 0usize;
         if let Some(m) = &self.mounted {
             if let Some(fw) = &m.fastweight_kv {
-                kv.load_fastweight_prefix(fw);
+                if self.cuda.is_none() {
+                    kv.load_fastweight_prefix(fw);
+                }
+                pos = fw.kept_slots.min(self.max_seq);
             }
         }
 
-        let mut pos = kv.len;
         let mut logits = Vec::new();
-        for &tid in &ids {
-            if pos >= self.max_seq {
-                break;
-            }
-            logits = self.forward_token(tid, pos, &mut kv, None);
+        let n_prefill = ids.len().min(self.max_seq.saturating_sub(pos));
+        for (idx, &tid) in ids.iter().take(n_prefill).enumerate() {
+            let want_logits = idx + 1 == n_prefill;
+            logits = self.forward_token(tid, pos, &mut kv, None, want_logits)?;
             pos += 1;
         }
 
@@ -698,20 +818,17 @@ impl BitNetEngine {
             .encode("EXPLOIT")
             .first()
             .copied()
-            .unwrap_or(0) as usize;
+            .unwrap_or(0);
         let tok_safe = self
             .model
             .tokenizer
             .encode("SAFE")
             .first()
             .copied()
-            .unwrap_or(0) as usize;
-        let l_exp = logits.get(tok_exp).copied().unwrap_or(0.0);
-        let l_safe = logits.get(tok_safe).copied().unwrap_or(0.0);
-        let m = l_exp.max(l_safe);
-        let e_exp = (l_exp - m).exp();
-        let e_safe = (l_safe - m).exp();
-        let p_exploit = e_exp / (e_exp + e_safe).max(1e-12);
+            .unwrap_or(0);
+        let tok_colon = self.model.tokenizer.encode(":").first().copied();
+        let guard = VerdictGrammarGuard::new(tok_exp, tok_safe, tok_colon);
+        let (step0_id, p_exploit, verdict) = guard.select_step0(&logits);
 
         let gear_used = if h1 > 1.25 || (p_exploit - 0.5).abs() < 0.25 {
             "auto_escalated_low"
@@ -719,25 +836,34 @@ impl BitNetEngine {
             "fast_effort_none"
         };
         let budget = if gear_used == "auto_escalated_low" {
-            max_rationale_tokens.max(24)
+            max_rationale_tokens.max(32)
         } else {
             max_rationale_tokens.min(18)
         };
 
         let mut gen_ids = Vec::with_capacity(budget);
-        let mut next_id = argmax(&logits);
+        let mut next_id = step0_id;
         let t_dec = Instant::now();
         for step in 0..budget {
             if next_id == self.model.tokenizer.eos_id || next_id == self.model.tokenizer.eot_id {
                 break;
             }
             gen_ids.push(next_id);
+            let tok_str = self.model.tokenizer.decode_token(next_id);
+            if VerdictGrammarGuard::should_stop_rationale(step, &tok_str) {
+                break;
+            }
             if step + 1 == budget || pos >= self.max_seq {
                 break;
             }
-            logits = self.forward_token(next_id, pos, &mut kv, None);
+            logits = self.forward_token(next_id, pos, &mut kv, None, true)?;
             pos += 1;
-            next_id = argmax(&logits);
+            let raw_next = argmax(&logits);
+            next_id = if step == 0 {
+                guard.select_step1(raw_next)
+            } else {
+                raw_next
+            };
         }
         let decode_ms = (t_dec.elapsed().as_micros() as f64) / 1000.0;
         let decode_tps = if decode_ms > 0.0 && gen_ids.len() > 1 {
@@ -751,11 +877,6 @@ impl BitNetEngine {
             .decode(&gen_ids, true)
             .trim()
             .to_string();
-        let verdict = if p_exploit >= 0.5 || rationale.to_uppercase().starts_with("EXPLOIT") {
-            "EXPLOIT"
-        } else {
-            "SAFE"
-        };
 
         Ok(NeuralAuditVerdict {
             verdict: verdict.to_string(),
@@ -766,7 +887,7 @@ impl BitNetEngine {
             rationale,
             generated_tokens: gen_ids.len(),
             decode_tok_per_sec: (decode_tps * 10.0).round() / 10.0,
-            backend: active_zero_mul_backend().to_string(),
+            backend: self.active_backend_name(),
             model_id: self.model.manifest.model_id.clone(),
             base_sha256_prefix: self.model.base_sha256.chars().take(16).collect(),
             mounted_cartridge_id: self.mounted.as_ref().map(|m| m.cartridge_id.clone()),
@@ -791,7 +912,7 @@ impl BitNetEngine {
             if pos >= self.max_seq {
                 break;
             }
-            let _ = self.forward_token(tid, pos, &mut kv, Some(&mut h_mid_last));
+            let _ = self.forward_token(tid, pos, &mut kv, Some(&mut h_mid_last), false)?;
         }
         Ok((kv.k, kv.v, h_mid_last.0, h_mid_last.1))
     }
@@ -1029,4 +1150,83 @@ pub fn decode_tpatch_v3_fastweight(raw: &[u8]) -> Result<FastWeightKvPrefix> {
         k_layers,
         v_layers,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tbase::{default_nano_tbase_path, load_tbase};
+
+    #[test]
+    fn cuda_and_cpu_forward_parity() {
+        let model_path = default_nano_tbase_path();
+        if !model_path.exists() {
+            return;
+        }
+        let prompt = "<|begin_of_text|>System: You are a helpful AI.<|eot_id|>User: What is the capital of France? Answer in one word.<|eot_id|>Assistant: ";
+
+        let loaded_cpu = load_tbase(&model_path).expect("load tbase for cpu");
+        let eng_cpu =
+            BitNetEngine::new_with_device(loaded_cpu, 256, DevicePreference::Cpu).expect("cpu eng");
+        let ids = eng_cpu.model.tokenizer.encode(prompt);
+        let logits_cpu = eng_cpu.forward_last_logits(&ids).expect("cpu logits");
+        let (tok_cpu, _, _) = argmax_and_entropy(&logits_cpu);
+        assert_eq!(tok_cpu, 60704, "CPU must predict token 60704 (Paris)");
+
+        if crate::kernels::probe_cuda_driver().is_none() {
+            return;
+        }
+        let loaded_gpu = load_tbase(&model_path).expect("load tbase for gpu");
+        let eng_gpu = BitNetEngine::new_with_device(loaded_gpu, 256, DevicePreference::Cuda)
+            .expect("cuda eng must init when libcuda.so.1 is present");
+        assert!(eng_gpu.is_cuda_active());
+        let logits_gpu = eng_gpu.forward_last_logits(&ids).expect("gpu logits");
+        let (tok_gpu, _, _) = argmax_and_entropy(&logits_gpu);
+        assert_eq!(
+            tok_gpu, 60704,
+            "CUDA PTX backend must predict token 60704 (Paris)"
+        );
+        let max_diff = logits_cpu
+            .iter()
+            .zip(logits_gpu.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        let mean_diff: f32 = logits_cpu
+            .iter()
+            .zip(logits_gpu.iter())
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / (logits_cpu.len() as f32);
+        let dot: f64 = logits_cpu
+            .iter()
+            .zip(logits_gpu.iter())
+            .map(|(&a, &b)| f64::from(a) * f64::from(b))
+            .sum();
+        let na: f64 = logits_cpu
+            .iter()
+            .map(|&a| f64::from(a) * f64::from(a))
+            .sum::<f64>()
+            .sqrt();
+        let nb: f64 = logits_gpu
+            .iter()
+            .map(|&b| f64::from(b) * f64::from(b))
+            .sum::<f64>()
+            .sqrt();
+        let cos_sim = dot / (na * nb).max(1e-12);
+        eprintln!(
+            "[parity] backend={} | tok_cpu={} ({:.4}) tok_gpu={} ({:.4}) | mean_diff={:.5} max_diff={:.5} cos_sim={:.6}",
+            eng_gpu.active_backend_name(),
+            tok_cpu,
+            logits_cpu[tok_cpu as usize],
+            tok_gpu,
+            logits_gpu[tok_gpu as usize],
+            mean_diff,
+            max_diff,
+            cos_sim
+        );
+        assert!(
+            cos_sim > 0.999,
+            "CUDA PTX vs CPU AVX2 cosine similarity too low: {cos_sim}"
+        );
+    }
 }

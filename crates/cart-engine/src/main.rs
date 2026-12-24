@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use cart_engine::bitnet::BitNetEngine;
-use cart_engine::kernels::{active_zero_mul_backend, probe_cuda_driver};
+use cart_engine::bitnet::{BitNetEngine, DevicePreference};
+use cart_engine::kernels::probe_cuda_driver;
 use cart_engine::tbase::{default_nano_tbase_path, load_tbase};
 use clap::{Parser, Subcommand};
 
@@ -31,6 +31,8 @@ enum Commands {
         listen: String,
         #[arg(long, default_value_t = 1024)]
         max_seq: usize,
+        #[arg(long, env = "CART_DEVICE", default_value = "auto")]
+        device: String,
     },
     /// Run a single greedy 1.58-bit prompt generation directly from terminal
     Prompt {
@@ -41,6 +43,8 @@ enum Commands {
         cart_file: Option<PathBuf>,
         #[arg(long, default_value_t = 32)]
         max_tokens: usize,
+        #[arg(long, env = "CART_DEVICE", default_value = "auto")]
+        device: String,
     },
 }
 
@@ -100,7 +104,8 @@ fn handle_client(mut stream: TcpStream, engine: Arc<Mutex<BitNetEngine>>) -> Res
                 &serde_json::json!({
                     "ok": true,
                     "engine": "cart-engine-rust/0.2.0",
-                    "backend": active_zero_mul_backend(),
+                    "backend": eng.active_backend_name(),
+                    "cuda_active": eng.is_cuda_active(),
                     "cuda_probe": probe_cuda_driver(),
                     "model_id": eng.model.manifest.model_id,
                     "base_sha256": eng.model.base_sha256,
@@ -222,6 +227,7 @@ fn main() -> Result<()> {
             model,
             listen,
             max_seq,
+            device,
         } => {
             let model_path = model.unwrap_or_else(default_nano_tbase_path);
             eprintln!(
@@ -229,14 +235,16 @@ fn main() -> Result<()> {
                 model_path.display()
             );
             let loaded = load_tbase(&model_path)?;
+            let pref = DevicePreference::from_str_opt(&device);
+            let eng = BitNetEngine::new_with_device(loaded, max_seq, pref)?;
             eprintln!(
                 "[cart-engine] loaded {} (sha256={}..., backend={}) on http://{}",
-                loaded.manifest.model_id,
-                &loaded.base_sha256[..16],
-                active_zero_mul_backend(),
+                eng.model.manifest.model_id,
+                &eng.model.base_sha256[..16],
+                eng.active_backend_name(),
                 listen
             );
-            let engine = Arc::new(Mutex::new(BitNetEngine::new(loaded, max_seq)));
+            let engine = Arc::new(Mutex::new(eng));
             let listener =
                 TcpListener::bind(&listen).with_context(|| format!("failed to bind {listen}"))?;
             for s in listener.incoming().flatten() {
@@ -250,10 +258,12 @@ fn main() -> Result<()> {
             model,
             cart_file,
             max_tokens,
+            device,
         } => {
             let model_path = model.unwrap_or_else(default_nano_tbase_path);
             let loaded = load_tbase(&model_path)?;
-            let mut engine = BitNetEngine::new(loaded, 1024);
+            let pref = DevicePreference::from_str_opt(&device);
+            let mut engine = BitNetEngine::new_with_device(loaded, 1024, pref)?;
             if let Some(cp) = cart_file {
                 let raw = fs::read(&cp)?;
                 let (id, ver, ms) = engine.mount_cartridge(&raw, None)?;
