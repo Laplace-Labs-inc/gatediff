@@ -54,7 +54,7 @@ impl BpeTokenizer {
             }
         }
         // Longest special token first for greedy matching.
-        special_tokens.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        special_tokens.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
         let max_id = encoder.values().copied().max().unwrap_or(0) as usize;
         let mut decoder = vec![String::new(); max_id + 1];
@@ -263,7 +263,7 @@ fn build_gpt2_byte_unicode() -> ([char; 256], HashMap<char, u8>) {
     }
     let mut b2c = ['\0'; 256];
     let mut c2b = HashMap::with_capacity(256);
-    for (b, c) in bs.into_iter().zip(cs.into_iter()) {
+    for (b, c) in bs.into_iter().zip(cs) {
         let ch = char::from_u32(u32::from(c)).unwrap();
         b2c[b as usize] = ch;
         c2b.insert(ch, b as u8);
