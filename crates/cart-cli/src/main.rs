@@ -301,7 +301,7 @@ fn preset_diff(preset: DiffPreset) -> &'static str {
 @@ -40,4 +40,9 @@ impl StateOverlay {
      pub fn prune_below(&mut self, height: u64) {
 +        self.block_states.retain(|h, _| *h >= height);
-+        self.cached_derived_root = None;
++        self.invalidate_derived_root();
      }
  }"#
         }
