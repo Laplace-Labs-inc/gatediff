@@ -1,0 +1,288 @@
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result};
+use cart_engine::bitnet::BitNetEngine;
+use cart_engine::kernels::{active_zero_mul_backend, probe_cuda_driver};
+use cart_engine::tbase::{default_nano_tbase_path, load_tbase};
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "cart-engine",
+    version = "0.2.0",
+    about = "From-scratch 100% Pure-Rust 1.58-bit zero-multiply LLM engine & zero-restart .cart hot-swap daemon"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Run a local HTTP/1.1 daemon holding the frozen 1.58-bit base warm with <10ms zero-restart .cart hot-swap
+    Serve {
+        #[arg(long)]
+        model: Option<PathBuf>,
+        #[arg(long, default_value = "127.0.0.1:8097")]
+        listen: String,
+        #[arg(long, default_value_t = 1024)]
+        max_seq: usize,
+    },
+    /// Run a single greedy 1.58-bit prompt generation directly from terminal
+    Prompt {
+        prompt: String,
+        #[arg(long)]
+        model: Option<PathBuf>,
+        #[arg(long)]
+        cart_file: Option<PathBuf>,
+        #[arg(long, default_value_t = 32)]
+        max_tokens: usize,
+    },
+}
+
+fn write_http_json(stream: &mut TcpStream, status: &str, body: &serde_json::Value) -> Result<()> {
+    let payload = serde_json::to_vec(body)?;
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Engine: cart-engine-rust/0.2.0\r\n\r\n",
+        payload.len()
+    );
+    stream.write_all(resp.as_bytes())?;
+    stream.write_all(&payload)?;
+    stream.flush()?;
+    Ok(())
+}
+
+fn handle_client(mut stream: TcpStream, engine: Arc<Mutex<BitNetEngine>>) -> Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut req_line = String::new();
+    if reader.read_line(&mut req_line)? == 0 {
+        return Ok(());
+    }
+    let parts: Vec<&str> = req_line.split_whitespace().collect();
+    if parts.len() < 2 {
+        return write_http_json(
+            &mut stream,
+            "400 Bad Request",
+            &serde_json::json!({"error":"bad request"}),
+        );
+    }
+    let method = parts[0];
+    let path = parts[1];
+
+    let mut content_len = 0usize;
+    loop {
+        let mut hline = String::new();
+        let n = reader.read_line(&mut hline)?;
+        if n == 0 || hline == "\r\n" || hline == "\n" {
+            break;
+        }
+        if let Some((k, v)) = hline.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                content_len = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let mut body = vec![0u8; content_len.min(32 * 1024 * 1024)];
+    if !body.is_empty() {
+        reader.read_exact(&mut body)?;
+    }
+
+    match (method, path) {
+        ("GET", "/health") => {
+            let eng = engine.lock().unwrap();
+            write_http_json(
+                &mut stream,
+                "200 OK",
+                &serde_json::json!({
+                    "ok": true,
+                    "engine": "cart-engine-rust/0.2.0",
+                    "backend": active_zero_mul_backend(),
+                    "cuda_probe": probe_cuda_driver(),
+                    "model_id": eng.model.manifest.model_id,
+                    "base_sha256": eng.model.base_sha256,
+                    "mounted_cartridge_id": eng.mounted.as_ref().map(|m| &m.cartridge_id),
+                    "mounted_version": eng.mounted.as_ref().map(|m| &m.version),
+                }),
+            )
+        }
+        ("POST", "/v1/cart/mount") => {
+            let mut eng = engine.lock().unwrap();
+            let raw_cart = if body.starts_with(b"CART01\0\0") {
+                body
+            } else {
+                let req: serde_json::Value = serde_json::from_slice(&body)?;
+                let cart_path = req["cart_path"]
+                    .as_str()
+                    .context("provide raw CART01 body or {\"cart_path\":\"...\"}")?;
+                fs::read(cart_path)?
+            };
+            match eng.mount_cartridge(&raw_cart, None) {
+                Ok((id, ver, ms)) => write_http_json(
+                    &mut stream,
+                    "200 OK",
+                    &serde_json::json!({
+                        "ok": true,
+                        "cartridge_id": id,
+                        "version": ver,
+                        "hot_swap_ms": (ms * 100.0).round() / 100.0,
+                        "zero_restart": true,
+                    }),
+                ),
+                Err(e) => write_http_json(
+                    &mut stream,
+                    "400 Bad Request",
+                    &serde_json::json!({ "error": e.to_string() }),
+                ),
+            }
+        }
+        ("POST", "/v1/cart/evict") => {
+            let mut eng = engine.lock().unwrap();
+            let receipt = eng.evict_cartridge();
+            write_http_json(&mut stream, "200 OK", &serde_json::to_value(receipt)?)
+        }
+        ("POST", "/v1/cart/audit") => {
+            let req: serde_json::Value = serde_json::from_slice(&body)?;
+            let diff = req["diff"].as_str().unwrap_or("");
+            let max_tokens = req["max_tokens"].as_u64().unwrap_or(24) as usize;
+            let eng = engine.lock().unwrap();
+            match eng.audit_diff_neural(diff, max_tokens) {
+                Ok(v) => write_http_json(&mut stream, "200 OK", &serde_json::to_value(v)?),
+                Err(e) => write_http_json(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    &serde_json::json!({ "error": e.to_string() }),
+                ),
+            }
+        }
+        ("POST", "/v1/chat/completions") => {
+            let req: serde_json::Value = serde_json::from_slice(&body)?;
+            let max_tokens = req["max_tokens"].as_u64().unwrap_or(32) as usize;
+            let mut prompt = String::from("<|begin_of_text|>");
+            if let Some(msgs) = req["messages"].as_array() {
+                for m in msgs {
+                    let role = m["role"].as_str().unwrap_or("user");
+                    let cap = match role {
+                        "system" => "System",
+                        "assistant" => "Assistant",
+                        _ => "User",
+                    };
+                    let content = m["content"].as_str().unwrap_or("");
+                    prompt.push_str(&format!("{cap}: {content}<|eot_id|>"));
+                }
+                prompt.push_str("Assistant: ");
+            } else if let Some(p) = req["prompt"].as_str() {
+                prompt = p.to_string();
+            }
+            let eng = engine.lock().unwrap();
+            match eng.generate_greedy(&prompt, max_tokens) {
+                Ok(rec) => write_http_json(
+                    &mut stream,
+                    "200 OK",
+                    &serde_json::json!({
+                        "id": "cart-cmpl-1",
+                        "object": "chat.completion",
+                        "model": eng.model.manifest.model_id,
+                        "choices": [{
+                            "index": 0,
+                            "message": { "role": "assistant", "content": rec.text },
+                            "finish_reason": "stop"
+                        }],
+                        "cart_telemetry": {
+                            "first_token_entropy_h1": rec.first_token_entropy_h1,
+                            "top1_top2_margin": rec.top1_top2_margin,
+                            "gear_used": rec.gear_used,
+                            "decode_tok_per_sec": rec.decode_tok_per_sec,
+                            "backend": rec.backend,
+                        }
+                    }),
+                ),
+                Err(e) => write_http_json(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    &serde_json::json!({ "error": e.to_string() }),
+                ),
+            }
+        }
+        _ => write_http_json(
+            &mut stream,
+            "404 Not Found",
+            &serde_json::json!({"error":"not_found"}),
+        ),
+    }
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Serve {
+            model,
+            listen,
+            max_seq,
+        } => {
+            let model_path = model.unwrap_or_else(default_nano_tbase_path);
+            eprintln!(
+                "[cart-engine] loading TBASE01 from {} ...",
+                model_path.display()
+            );
+            let loaded = load_tbase(&model_path)?;
+            eprintln!(
+                "[cart-engine] loaded {} (sha256={}..., backend={}) on http://{}",
+                loaded.manifest.model_id,
+                &loaded.base_sha256[..16],
+                active_zero_mul_backend(),
+                listen
+            );
+            let engine = Arc::new(Mutex::new(BitNetEngine::new(loaded, max_seq)));
+            let listener =
+                TcpListener::bind(&listen).with_context(|| format!("failed to bind {listen}"))?;
+            for s in listener.incoming().flatten() {
+                let eng = Arc::clone(&engine);
+                let _ = handle_client(s, eng);
+            }
+            Ok(())
+        }
+        Commands::Prompt {
+            prompt,
+            model,
+            cart_file,
+            max_tokens,
+        } => {
+            let model_path = model.unwrap_or_else(default_nano_tbase_path);
+            let loaded = load_tbase(&model_path)?;
+            let mut engine = BitNetEngine::new(loaded, 1024);
+            if let Some(cp) = cart_file {
+                let raw = fs::read(&cp)?;
+                let (id, ver, ms) = engine.mount_cartridge(&raw, None)?;
+                eprintln!("[cart-engine] mounted {id} (v{ver}) in {ms:.2} ms");
+            }
+            let chat = if prompt.starts_with("<|begin_of_text|>") {
+                prompt
+            } else {
+                format!("<|begin_of_text|>System: You are a helpful AI.<|eot_id|>User: {prompt}<|eot_id|>Assistant: ")
+            };
+            let rec = engine.generate_greedy(&chat, max_tokens)?;
+            println!("{}", rec.text);
+            eprintln!(
+                "[cart-engine] {} tok | {:.1} tok/s | prefill {:.1} ms | H1={:.3} ({}) | backend={}",
+                rec.generated_tokens,
+                rec.decode_tok_per_sec,
+                rec.prefill_ms,
+                rec.first_token_entropy_h1,
+                rec.gear_used,
+                rec.backend
+            );
+            if engine.mounted.is_some() {
+                let amn = engine.evict_cartridge();
+                eprintln!(
+                    "[cart-engine] evicted in {:.3} ms (residual_trit_sum={})",
+                    amn.wipe_ms, amn.residual_trit_sum
+                );
+            }
+            Ok(())
+        }
+    }
+}

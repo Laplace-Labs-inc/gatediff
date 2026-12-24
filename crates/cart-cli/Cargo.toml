@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 cart-core = { path = "../cart-core" }
+cart-engine = { path = "../cart-engine" }
 clap.workspace = true
 ed25519-dalek.workspace = true
 hex.workspace = true

@@ -383,13 +383,13 @@
           <p style="margin:0;color:var(--muted);font-size:13.5px;">
             The thin verifier CLI &amp; GitHub Action are open source so security teams can audit zero-egress behavior directly. Private fork cartridges stream on demand with cryptographic signature checks.
           </p>
-          <pre class="codeblock" id="cartSnippet"># 1) Install open-source Rust Zero-Egress Thin Runtime CLI (`cart`)
-cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli
+          <pre class="codeblock" id="cartSnippet"># 1) Install open-source Pure-Rust 1.58-bit Engine &amp; CLI (`cart` + `cart-engine`)
+cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli cart-engine
 
-# 2) Inspect live Ed25519-signed .cart catalog (served via Cloudflare Pingora)
-cart catalog
+# 2) Download MIT 1.58-bit BitNet 2B4T base (0 GPU, AVX2/NEON 0-mul) &amp; run live check
+cart init --tier nano
 
-# 3) Stream signed .cart (~1.99 MB), verify locally (0 B source egress), &amp; wipe RAM (&lt;1 ms)
+# 3) Stream signed .cart (~2 MB via Pingora), run real 1.58-bit audit (0 B egress), &amp; wipe RAM
 cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
 git diff origin/main...HEAD | cart verify --pack laplace/op-stack-diff-audit.cart --stdin</pre>
           <div style="margin-top:10px;">

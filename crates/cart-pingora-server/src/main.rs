@@ -302,12 +302,46 @@ impl ProxyHttp for CartPingoraGateway {
         _ctx: &mut Self::CTX,
     ) -> pingora_core::Result<bool> {
         let path = session.req_header().uri.path().to_string();
-        if !path.starts_with("/v1/cartridges") {
+        if !path.starts_with("/v1/cartridges") && !path.starts_with("/v1/models") {
             return Ok(false);
         }
 
         let method = session.req_header().method.clone();
         match (method.as_str(), path.as_str()) {
+            ("GET", "/v1/models/catalog") => {
+                send_json_response(
+                    session,
+                    200,
+                    serde_json::json!({
+                        "gateway": GATEWAY_ID,
+                        "engine": ENGINE_ID,
+                        "schema": "laplace.tbase-catalog/v1",
+                        "tiers": [
+                            {
+                                "tier": "nano",
+                                "model_id": "bitnet-b1.58-2b4t",
+                                "license": "MIT",
+                                "source_repo": "microsoft/bitnet-b1.58-2B-4T",
+                                "hf_base_url": "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T/resolve/main",
+                                "ternary_params": 2080000000u64,
+                                "packed_160bpw_mb": 416.8,
+                                "tbase_total_mb": 755.0,
+                                "hardware_req": "0 GPU (Pure-Rust AVX2/NEON zero-multiply CPU)",
+                                "install_cmd": "cart init --tier nano"
+                            },
+                            {
+                                "tier": "pro",
+                                "model_id": "Qwen4-35B-A3B-NVFP4",
+                                "license": "Apache-2.0",
+                                "hardware_req": "12 GB GPU (6.50 GB VRAM 25% MoE via Strata/Basalt compat or cart-engine)",
+                                "install_cmd": "cart verify --backend strata --engine-url http://127.0.0.1:8091 --export-prof audit.prof"
+                            }
+                        ]
+                    }),
+                )
+                .await?;
+                return Ok(true);
+            }
             ("GET", "/v1/cartridges/health") => {
                 let (pubkey, packs) = self.store.catalog_snapshot();
                 send_json_response(

@@ -52,25 +52,28 @@ jobs:
           fail-on-blocker: "false"
 ```
 
-## Open-Source Rust `cart` Thin Runtime CLI & Cloudflare Pingora Gateway
+## Open-Source Pure-Rust `cart-engine` (1.58-bit Zero-Multiply), `cart` CLI & Cloudflare Pingora Gateway
 
-Both the local Zero-Egress Thin Runtime CLI (`crates/cart-cli`, binary `cart`) and the live edge `.cart` streaming server (`crates/cart-pingora-server`, binary `cart-gateway` on Cloudflare `Pingora 0.9.1`) are 100% open-source Rust so protocol teams can directly audit the **0-byte source code egress** guarantee:
+Everything — the from-scratch **100% Pure-Rust 1.58-bit Zero-Multiply LLM Engine** (`crates/cart-engine`, AVX2 `vpshufb`+`vpsignb` / NEON, 0 Python, 0 PyTorch), the **Zero-Egress CLI** (`crates/cart-cli`), and the **Cloudflare `Pingora 0.9.1` `.cart` Streaming Gateway** (`crates/cart-pingora-server`) — is MIT open-source Rust:
 
 ```bash
-# Install the Rust `cart` Thin Runtime CLI
-cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli
+# 1) Install the Pure-Rust `cart` CLI & `cart-engine` daemon
+cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli cart-engine
 
-# List Ed25519-signed .cart packs from the live Pingora streaming gateway
-cart catalog
+# 2) Initialize downloadable MIT 1.58-bit BitNet b1.58 2B4T base (TBASE01, 0 GPU required)
+cart init --tier nano
 
-# Verify a reproducible L1 state-prune preset end-to-end (streams .cart, verifies Ed25519, runs 1.58-bit zero-multiply probe & <1ms zeroize wipe)
+# 3) Run direct 1.58-bit zero-multiply generation or live signed .cart diff verification (0 B source egress)
+cart prompt "What is the capital of France? Answer in one word."
 cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
 
-# Scan your own local Git diff (0 bytes of source code leave your machine)
-git diff origin/main...HEAD | cart verify --pack laplace/op-stack-diff-audit.cart --stdin --exit-on-blocker
+# 4) Run zero-restart <10ms .cart hot-swap daemon OR bake your own .cart locally (0 B cloud egress)
+cart-engine serve --listen 127.0.0.1:8097
+cart bake --mode hadamard --docs ./SPEC.md --privkey-file ./my.key --out ./custom.cart
 ```
 
-### Live Pingora `.cart` Streaming Endpoints
+### Live Pingora `.cart` & `TBASE01` Endpoints
+- `GET https://gatediff.laplace-labs.com/v1/models/catalog` — Downloadable `TBASE01` Tier Nano (`BitNet b1.58 2B4T`, MIT) & Tier Pro (`Strata`/`Basalt` compat) catalog
 - `GET https://gatediff.laplace-labs.com/v1/cartridges/health` — Pingora gateway health & telemetry
 - `GET https://gatediff.laplace-labs.com/v1/cartridges/public-key` — Official Laplace Registry RFC 8032 `Ed25519` public key
 - `GET https://gatediff.laplace-labs.com/v1/cartridges/catalog` — Signed `.cart` pack catalog & SHA-256 digests

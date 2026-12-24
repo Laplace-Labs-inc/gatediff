@@ -15,13 +15,14 @@ echo "[1/5] Building static Go Linux binary (CGO_ENABLED=0)..."
 mkdir -p "$ROOT_DIR/dist"
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/gatediff-server ./cmd/gatediff-server)
 
-echo "[2/5] Building static Rust Linux binaries (x86_64-unknown-linux-musl: cart + Pingora cart-gateway)..."
-(cd "$ROOT_DIR" && cargo build --release --target x86_64-unknown-linux-musl --bin cart --bin cart-gateway)
+echo "[2/5] Building static Rust Linux binaries (x86_64-unknown-linux-musl: cart + cart-engine + Pingora cart-gateway)..."
+(cd "$ROOT_DIR" && cargo build --release --target x86_64-unknown-linux-musl --bin cart --bin cart-engine --bin cart-gateway)
 cp "$ROOT_DIR/target/x86_64-unknown-linux-musl/release/cart" "$ROOT_DIR/dist/cart"
+cp "$ROOT_DIR/target/x86_64-unknown-linux-musl/release/cart-engine" "$ROOT_DIR/dist/cart-engine"
 cp "$ROOT_DIR/target/x86_64-unknown-linux-musl/release/cart-gateway" "$ROOT_DIR/dist/cart-gateway"
 
 echo "[3/5] Packaging binaries and base .cart seed..."
-PKG_FILES=(gatediff-server cart cart-gateway)
+PKG_FILES=(gatediff-server cart cart-engine cart-gateway)
 if [ -f "$SEED_V2" ]; then
   cp "$SEED_V2" "$ROOT_DIR/dist/seed_base.cart"
   PKG_FILES+=(seed_base.cart)
@@ -50,8 +51,9 @@ gcloud compute ssh "$INSTANCE" --project="$PROJECT" --zone="$ZONE" "${SSH_FLAGS[
   sudo mkdir -p /opt/gatediff /var/lib/gatediff/cartridges /etc/gatediff
   sudo tar -xzf /tmp/gatediff-release.tar.gz -C /opt/gatediff
   sudo rm -f /tmp/gatediff-release.tar.gz
-  sudo chmod 755 /opt/gatediff/gatediff-server /opt/gatediff/cart /opt/gatediff/cart-gateway
+  sudo chmod 755 /opt/gatediff/gatediff-server /opt/gatediff/cart /opt/gatediff/cart-engine /opt/gatediff/cart-gateway
   sudo ln -sf /opt/gatediff/cart /usr/local/bin/cart
+  sudo ln -sf /opt/gatediff/cart-engine /usr/local/bin/cart-engine
   sudo chown -R root:gatediff /opt/gatediff
   sudo chown -R gatediff:gatediff /var/lib/gatediff
 

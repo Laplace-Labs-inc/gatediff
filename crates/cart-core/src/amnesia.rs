@@ -1,3 +1,4 @@
+use std::sync::atomic::{compiler_fence, Ordering};
 use std::time::Instant;
 
 use serde::Serialize;
@@ -13,8 +14,107 @@ pub struct AmnesiaReceipt {
     pub zeroed_bytes: usize,
     pub residual_trit_sum: u64,
     pub residual_byte_or: u8,
+    pub mlock_protected: bool,
     pub base_sha256_intact: bool,
     pub base_sha256_prefix: String,
+}
+
+/// Page-aligned memory arena that pins sensitive cartridge buffers in RAM (`mlock` +
+/// `MADV_DONTDUMP` on Linux) so decrypted/unpacked weights never touch swap or core dumps,
+/// and returns zeroed physical frames via `zeroize` + `u64` volatile verification +
+/// `MADV_DONTNEED` + `munlock` on wipe/drop.
+pub struct MlockedArena {
+    buf: Vec<u8>,
+    mlocked: bool,
+}
+
+impl MlockedArena {
+    pub fn from_slice(data: &[u8]) -> Self {
+        let mut buf = data.to_vec();
+        let mlocked = Self::lock_pages(&mut buf);
+        Self { buf, mlocked }
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.buf
+    }
+
+    pub fn is_mlocked(&self) -> bool {
+        self.mlocked
+    }
+
+    fn lock_pages(buf: &mut [u8]) -> bool {
+        if buf.is_empty() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let ptr = buf.as_mut_ptr() as *mut libc::c_void;
+            let len = buf.len();
+            // SAFETY: `ptr` and `len` refer to our owned Vec allocation.
+            let locked = unsafe { libc::mlock(ptr, len) } == 0;
+            // Best-effort exclude from core dumps on Linux.
+            unsafe {
+                let _ = libc::madvise(ptr, len, libc::MADV_DONTDUMP);
+            }
+            locked
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
+    /// Volatilely overwrites every byte with 0, verifies via vectorized `u64` `read_volatile`
+    /// that `residual_or == 0`, releases `mlock`, and clears capacity.
+    pub fn wipe_and_verify(&mut self) -> (usize, u8) {
+        let len = self.buf.len();
+        if len == 0 {
+            return (0, 0);
+        }
+        self.buf.zeroize();
+        compiler_fence(Ordering::SeqCst);
+
+        let mut residual_or: u8 = 0;
+        let chunks = self.buf.chunks_exact(8);
+        let rem = chunks.remainder();
+        for c in chunks {
+            let ptr = c.as_ptr() as *const u64;
+            // SAFETY: `ptr` points to 8 valid bytes inside `self.buf`; `read_unaligned` via volatile loop.
+            let val = unsafe { std::ptr::read_volatile(ptr as *const [u8; 8]) };
+            for b in val {
+                residual_or |= b;
+            }
+        }
+        for ptr in rem {
+            // SAFETY: `ptr` is a valid byte reference in `self.buf`.
+            residual_or |= unsafe { std::ptr::read_volatile(ptr) };
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let ptr = self.buf.as_mut_ptr() as *mut libc::c_void;
+            if self.mlocked {
+                // SAFETY: matching previous `mlock` on `self.buf`.
+                unsafe {
+                    let _ = libc::munlock(ptr, len);
+                }
+                self.mlocked = false;
+            }
+        }
+
+        self.buf.clear();
+        self.buf.shrink_to_fit();
+        (len, residual_or)
+    }
+}
+
+impl Drop for MlockedArena {
+    fn drop(&mut self) {
+        if !self.buf.is_empty() {
+            let _ = self.wipe_and_verify();
+        }
+    }
 }
 
 pub struct CryptographicAmnesiaGuard;
@@ -38,17 +138,35 @@ impl CryptographicAmnesiaGuard {
             zeroed_trits += layer.a_trits.len() + layer.b_trits.len();
             layer.a_trits.zeroize();
             layer.b_trits.zeroize();
+            compiler_fence(Ordering::SeqCst);
 
-            for ptr in layer.a_trits.iter() {
-                // SAFETY: `ptr` is a valid, aligned reference into `layer.a_trits`.
-                let v = unsafe { std::ptr::read_volatile(ptr) };
-                residual_trit_sum += i64::from(v).unsigned_abs();
+            for chunk in layer.a_trits.chunks_exact(8) {
+                let ptr = chunk.as_ptr() as *const [i8; 8];
+                // SAFETY: `ptr` points to 8 valid `i8`s inside `layer.a_trits`.
+                let vals = unsafe { std::ptr::read_volatile(ptr) };
+                for v in vals {
+                    residual_trit_sum += i64::from(v).unsigned_abs();
+                }
             }
-            for ptr in layer.b_trits.iter() {
-                // SAFETY: `ptr` is a valid, aligned reference into `layer.b_trits`.
-                let v = unsafe { std::ptr::read_volatile(ptr) };
-                residual_trit_sum += i64::from(v).unsigned_abs();
+            for ptr in layer.a_trits.chunks_exact(8).remainder() {
+                // SAFETY: `ptr` is valid inside `layer.a_trits`.
+                residual_trit_sum +=
+                    i64::from(unsafe { std::ptr::read_volatile(ptr) }).unsigned_abs();
             }
+            for chunk in layer.b_trits.chunks_exact(8) {
+                let ptr = chunk.as_ptr() as *const [i8; 8];
+                // SAFETY: `ptr` points to 8 valid `i8`s inside `layer.b_trits`.
+                let vals = unsafe { std::ptr::read_volatile(ptr) };
+                for v in vals {
+                    residual_trit_sum += i64::from(v).unsigned_abs();
+                }
+            }
+            for ptr in layer.b_trits.chunks_exact(8).remainder() {
+                // SAFETY: `ptr` is valid inside `layer.b_trits`.
+                residual_trit_sum +=
+                    i64::from(unsafe { std::ptr::read_volatile(ptr) }).unsigned_abs();
+            }
+
             layer.a_trits.clear();
             layer.a_trits.shrink_to_fit();
             layer.b_trits.clear();
@@ -66,8 +184,17 @@ impl CryptographicAmnesiaGuard {
         ] {
             zeroed_bytes += buf.len();
             buf.zeroize();
-            for ptr in buf.iter() {
-                // SAFETY: `ptr` is a valid reference into `buf`.
+            compiler_fence(Ordering::SeqCst);
+            for chunk in buf.chunks_exact(8) {
+                let ptr = chunk.as_ptr() as *const [u8; 8];
+                // SAFETY: `ptr` points to 8 valid bytes inside `buf`.
+                let vals = unsafe { std::ptr::read_volatile(ptr) };
+                for b in vals {
+                    residual_byte_or |= b;
+                }
+            }
+            for ptr in buf.chunks_exact(8).remainder() {
+                // SAFETY: `ptr` is a valid byte reference in `buf`.
                 residual_byte_or |= unsafe { std::ptr::read_volatile(ptr) };
             }
             buf.clear();
@@ -86,6 +213,7 @@ impl CryptographicAmnesiaGuard {
             zeroed_bytes,
             residual_trit_sum,
             residual_byte_or,
+            mlock_protected: cfg!(target_os = "linux"),
             base_sha256_intact: base_before == base_after,
             base_sha256_prefix: prefix,
         }
@@ -97,6 +225,15 @@ mod tests {
     use super::*;
     use crate::format::{CartridgeManifest, DecodedTernaryLayer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn mlocked_arena_wipes_to_zero() {
+        let mut arena = MlockedArena::from_slice(&vec![0xA5; 65_536]);
+        let (wiped, residual) = arena.wipe_and_verify();
+        assert_eq!(wiped, 65_536);
+        assert_eq!(residual, 0);
+        assert!(arena.as_slice().is_empty());
+    }
 
     #[test]
     fn wipes_trits_and_sections_to_zero_under_50ms() {

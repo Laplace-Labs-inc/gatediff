@@ -13,8 +13,14 @@ use cart_core::egress::{assert_zero_source_egress, CartridgeLeaseRequest};
 use cart_core::format::{
     decode_tpatch_158b, generate_ed25519_keypair, pack_cartridge, parse_routing_prof,
     unpack_sections_for_resign, verify_and_unpack_cartridge, verify_tamper_rejection,
-    BasaltRoutingProfile, PackCartridgeParams, TernaryProbeReceipt,
+    BasaltRoutingProfile, PackCartridgeParams, TernaryProbeReceipt, TPATCH_V3_MAGIC,
 };
+use cart_engine::bake::bake_hadamard_zero_shot;
+use cart_engine::bitnet::{BitNetEngine, NeuralAuditVerdict};
+use cart_engine::compat::{
+    call_stock_openai_backend, ensure_loopback_url, export_compat_prof, ExternalBackend,
+};
+use cart_engine::tbase::{default_nano_tbase_path, init_tier_nano, load_tbase};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +31,7 @@ const CLIENT_VERSION: &str = "cart-cli/0.2.0";
 #[command(
     name = "cart",
     version = "0.2.0",
-    about = "Zero-Egress Open-Source Thin Runtime CLI for Laplace Registry signed .cart verification"
+    about = "Zero-Egress Open-Source Pure-Rust 1.58-bit Runtime CLI (cart-engine + Pingora Registry)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -34,6 +40,48 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Download/convert the open MIT 1.58-bit base model (BitNet b1.58 2B4T -> TBASE01) & run a live zero-mul check
+    Init {
+        #[arg(long, default_value = "nano")]
+        tier: String,
+        #[arg(long)]
+        hf_dir: Option<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value_t = false)]
+        skip_smoke: bool,
+    },
+    /// Run a direct local 1.58-bit zero-multiply LLM prompt using the from-scratch Rust cart-engine
+    Prompt {
+        prompt: String,
+        #[arg(long)]
+        model: Option<PathBuf>,
+        #[arg(long)]
+        cart_file: Option<PathBuf>,
+        #[arg(long, default_value_t = 32)]
+        max_tokens: usize,
+    },
+    /// Bake a custom Ed25519-signed .cart locally (0 B cloud egress): Mode 0 Hadamard (Rust) or Mode 1 12GB BitDistill
+    Bake {
+        #[arg(long, value_enum, default_value = "hadamard")]
+        mode: BakeMode,
+        #[arg(long)]
+        docs: PathBuf,
+        #[arg(long)]
+        dsl: Option<PathBuf>,
+        #[arg(long, default_value = "laplace/custom-local.cart")]
+        id: String,
+        #[arg(long, default_value = "1.0.0")]
+        version: String,
+        #[arg(long)]
+        privkey_file: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        model: Option<PathBuf>,
+        #[arg(long, default_value_t = 48)]
+        max_slots: usize,
+    },
     /// List signed .cart domain cartridges available from the Pingora streaming gateway
     Catalog {
         #[arg(long, env = "CART_REGISTRY_URL", default_value = DEFAULT_REGISTRY_URL)]
@@ -54,7 +102,7 @@ enum Commands {
         #[arg(long, value_enum, default_value = "text")]
         format: OutputFormat,
     },
-    /// Verify a local Git diff (0 bytes of source code egress) using a signed .cart bundle
+    /// Verify a local Git diff (0 bytes of source code egress) using a signed .cart + pure-Rust 1.58-bit engine
     Verify {
         #[arg(long, default_value = "laplace/op-stack-diff-audit.cart")]
         pack: String,
@@ -74,18 +122,26 @@ enum Commands {
         /// Built-in reproducible protocol diff preset
         #[arg(long, value_enum)]
         preset: Option<DiffPreset>,
-        /// Optional repository hint for local archetype profiling (never sent as source code)
+        /// Optional repository hint for local archetype profiling
         #[arg(long)]
         repo: Option<String>,
-        /// Optional path to export the verified 81,940 B Basalt routing.prof for local 12GB GPU mounting
+        /// Execution backend: auto (uses local 1.58-bit TBASE01 if initialized), native, daemon, strata, basalt, dsl-only
+        #[arg(long, value_enum, default_value = "auto")]
+        backend: VerifyBackend,
+        /// Optional path to local TBASE01 base model (defaults to ~/.cache/cart/models/bitnet-b1.58-2b4t.tbase)
+        #[arg(long)]
+        model: Option<PathBuf>,
+        /// Optional local loopback engine URL (`cart-engine serve`, stock `Strata`, or stock `Basalt`)
+        #[arg(long, alias = "basalt-url")]
+        engine_url: Option<String>,
+        #[arg(long, default_value = "qwen4")]
+        model_alias: String,
+        #[arg(long, default_value_t = false, alias = "allow-lan-basalt")]
+        allow_lan_engine: bool,
+        /// Optional path to export verified routing.prof (auto-prepends STRP header for --backend strata)
         #[arg(long)]
         export_prof: Option<PathBuf>,
-        /// Optional local loopback Basalt 12GB GPU Stage-2 URL (must be 127.0.0.1/localhost unless --allow-lan-basalt)
-        #[arg(long)]
-        basalt_url: Option<String>,
-        #[arg(long, default_value_t = false)]
-        allow_lan_basalt: bool,
-        /// Optional pinned Ed25519 public key hex (defaults to registry /v1/cartridges/public-key)
+        /// Optional pinned Ed25519 public key hex
         #[arg(long)]
         pubkey_hex: Option<String>,
         #[arg(long, value_enum, default_value = "text")]
@@ -115,6 +171,22 @@ enum OutputFormat {
     Text,
     Markdown,
     Json,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+enum BakeMode {
+    Hadamard,
+    Bitdistill,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+enum VerifyBackend {
+    Auto,
+    Native,
+    Daemon,
+    Strata,
+    Basalt,
+    DslOnly,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
@@ -165,9 +237,10 @@ struct VerifyReceipt {
     streamed_cart_bytes: usize,
     stream_ms: f64,
     routing_prof: BasaltRoutingProfile,
-    ternary_probe: TernaryProbeReceipt,
+    ternary_probe: Option<TernaryProbeReceipt>,
+    neural_verdict: Option<NeuralAuditVerdict>,
+    external_engine_note: String,
     analysis: AnalysisSummary,
-    basalt_stage2_status: String,
     amnesia: AmnesiaReceipt,
 }
 
@@ -258,7 +331,6 @@ fn stream_cartridge(
         client_version: CLIENT_VERSION.to_string(),
     };
     let req_bytes = serde_json::to_vec(&req)?;
-    // Local outbound Zero-Egress firewall check BEFORE opening any network socket.
     assert_zero_source_egress(&req_bytes)?;
 
     let url = format!(
@@ -278,24 +350,6 @@ fn stream_cartridge(
         .context("failed to read streamed .cart body")?;
     let elapsed_ms = (t0.elapsed().as_micros() as f64) / 1000.0;
     Ok((raw, req_bytes.len(), elapsed_ms))
-}
-
-fn check_local_basalt(url: &str, allow_lan: bool) -> Result<String> {
-    let lower = url.trim().to_lowercase();
-    let is_loopback = lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://localhost")
-        || lower.starts_with("http://[::1]");
-    if !is_loopback && !allow_lan {
-        bail!(
-            "zero_egress_violation: refusing non-loopback --basalt-url `{url}` without --allow-lan-basalt"
-        );
-    }
-    let health_url = format!("{}/health", url.trim_end_matches('/'));
-    match ureq::get(&health_url).call() {
-        Ok(r) if r.status() == 200 => Ok(format!("connected_local ({health_url})")),
-        Ok(r) => Ok(format!("unreachable_status_{}", r.status())),
-        Err(e) => Ok(format!("offline ({e})")),
-    }
 }
 
 fn read_diff_input(
@@ -327,6 +381,204 @@ fn read_diff_input(
         );
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn run_init(tier: &str, hf_dir: Option<&Path>, out: Option<&Path>, skip_smoke: bool) -> Result<()> {
+    if tier != "nano" {
+        bail!("supported --tier values: `nano` (BitNet b1.58 2B4T MIT, 0 GPU required)");
+    }
+    let out_path = out
+        .map(PathBuf::from)
+        .unwrap_or_else(default_nano_tbase_path);
+    let t0 = Instant::now();
+    let sha = init_tier_nano(hf_dir, &out_path)?;
+    let size = fs::metadata(&out_path)?.len();
+    println!(
+        "Initialized Tier Nano 1.58-bit Base (TBASE01): {}",
+        out_path.display()
+    );
+    println!("  Model   : microsoft/bitnet-b1.58-2B-4T (MIT, 2.08B trits @ 1.60 bpw)");
+    println!("  Size    : {} bytes ({:.1} MB)", size, (size as f64) / 1e6);
+    println!("  SHA-256 : {sha}");
+    println!("  Elapsed : {:.2}s", t0.elapsed().as_secs_f64());
+
+    if !skip_smoke {
+        println!("Running live pure-Rust zero-multiply 1.58-bit smoke inference...");
+        let loaded = load_tbase(&out_path)?;
+        let engine = BitNetEngine::new(loaded, 512);
+        let prompt = "<|begin_of_text|>System: You are a helpful AI.<|eot_id|>User: What is the capital of France? Answer in one word.<|eot_id|>Assistant: ";
+        let rec = engine.generate_greedy(prompt, 4)?;
+        println!(
+            "  Smoke Output : {:?} (first_token={} {:?}, H1={:.3}, {:.1} tok/s, backend={})",
+            rec.text.trim(),
+            rec.first_token_id,
+            rec.first_token_text,
+            rec.first_token_entropy_h1,
+            rec.decode_tok_per_sec,
+            rec.backend
+        );
+    }
+    Ok(())
+}
+
+fn run_prompt(
+    prompt: &str,
+    model: Option<&Path>,
+    cart_file: Option<&Path>,
+    max_tokens: usize,
+) -> Result<()> {
+    let model_path = model
+        .map(PathBuf::from)
+        .unwrap_or_else(default_nano_tbase_path);
+    if !model_path.exists() {
+        bail!(
+            "1.58-bit base model not found at {}. Run `cart init --tier nano` first.",
+            model_path.display()
+        );
+    }
+    let loaded = load_tbase(&model_path)?;
+    let mut engine = BitNetEngine::new(loaded, 1024);
+    if let Some(cp) = cart_file {
+        let raw = fs::read(cp)?;
+        let (id, ver, ms) = engine.mount_cartridge(&raw, None)?;
+        eprintln!("[cart] mounted {id} (v{ver}) in {ms:.2} ms");
+    }
+    let chat = if prompt.starts_with("<|begin_of_text|>") {
+        prompt.to_string()
+    } else {
+        format!("<|begin_of_text|>System: You are a helpful AI.<|eot_id|>User: {prompt}<|eot_id|>Assistant: ")
+    };
+    let rec = engine.generate_greedy(&chat, max_tokens)?;
+    println!("{}", rec.text);
+    eprintln!(
+        "[cart] {} tok | {:.1} tok/s | prefill {:.1} ms | H1={:.3} ({}) | backend={}",
+        rec.generated_tokens,
+        rec.decode_tok_per_sec,
+        rec.prefill_ms,
+        rec.first_token_entropy_h1,
+        rec.gear_used,
+        rec.backend
+    );
+    if engine.mounted.is_some() {
+        let amn = engine.evict_cartridge();
+        eprintln!(
+            "[cart] evicted in {:.3} ms (residual_trit_sum={})",
+            amn.wipe_ms, amn.residual_trit_sum
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_bake(
+    mode: BakeMode,
+    docs: &Path,
+    dsl: Option<&Path>,
+    id: &str,
+    version: &str,
+    privkey_file: &Path,
+    out: &Path,
+    model: Option<&Path>,
+    max_slots: usize,
+) -> Result<()> {
+    let dsl_bytes = match dsl {
+        Some(p) => fs::read(p).with_context(|| format!("failed to read DSL {}", p.display()))?,
+        None => {
+            b"schema: l1-scanner.protocol-dsl/v4.2\nname: local-baked-cart\nrules: []\n".to_vec()
+        }
+    };
+    match mode {
+        BakeMode::Hadamard => {
+            let model_path = model
+                .map(PathBuf::from)
+                .unwrap_or_else(default_nano_tbase_path);
+            if !model_path.exists() {
+                bail!(
+                    "1.58-bit base model not found at {}. Run `cart init --tier nano` first.",
+                    model_path.display()
+                );
+            }
+            let docs_text = fs::read_to_string(docs)
+                .with_context(|| format!("failed to read docs {}", docs.display()))?;
+            let loaded = load_tbase(&model_path)?;
+            let engine = BitNetEngine::new(loaded, 1024);
+            let receipt = bake_hadamard_zero_shot(
+                &engine,
+                &docs_text,
+                id,
+                version,
+                &dsl_bytes,
+                None,
+                privkey_file,
+                out,
+                max_slots,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&receipt)?);
+            Ok(())
+        }
+        BakeMode::Bitdistill => {
+            let work_dir = out.with_extension("bake_work");
+            let tpatch_path = work_dir.join("baked.tpatch");
+            let status = Command::new("python3")
+                .args([
+                    "scripts/cart_bake_12gb.py",
+                    "--docs",
+                    &docs.display().to_string(),
+                    "--work-dir",
+                    &work_dir.display().to_string(),
+                    "--out-tpatch",
+                    &tpatch_path.display().to_string(),
+                ])
+                .status()
+                .context("failed to run scripts/cart_bake_12gb.py")?;
+            if !status.success() {
+                bail!("12GB BitDistill studio script failed");
+            }
+            let tp_bytes = fs::read(&tpatch_path)?;
+            let priv_hex = fs::read_to_string(privkey_file)?;
+            let priv_arr: [u8; 32] = hex::decode(priv_hex.trim())?
+                .as_slice()
+                .try_into()
+                .map_err(|_| anyhow!("Ed25519 private key must be 32 bytes"))?;
+            let signing_key = ed25519_dalek::SigningKey::from_bytes(&priv_arr);
+            let mut prof = Vec::with_capacity(81_940);
+            for v in [1u32, 40, 256, 10240, 10240] {
+                prof.extend_from_slice(&v.to_le_bytes());
+            }
+            for l in 0..40u16 {
+                for e in 0..256u16 {
+                    prof.extend_from_slice(&l.to_le_bytes());
+                    prof.extend_from_slice(&e.to_le_bytes());
+                }
+            }
+            for idx in 0..10240u32 {
+                prof.extend_from_slice(&idx.to_le_bytes());
+            }
+            let (packed, manifest) = pack_cartridge(PackCartridgeParams {
+                cartridge_id: id,
+                version,
+                target_archetypes: vec!["L1_CONSENSUS_CLIENT".to_string()],
+                base_model_id: "bitnet-b1.58-2b4t",
+                base_model_sha256: "local-12gb-bitdistill",
+                bitdistill_chip_base_sha256: "local-12gb-bitdistill",
+                lease_ttl_sec: 3600,
+                routing_prof_bytes: &prof,
+                skill_158b_tpatch_bytes: &tp_bytes,
+                invariants_dsl_yaml_bytes: &dsl_bytes,
+                signing_key: &signing_key,
+                compress_sections: true,
+            })?;
+            fs::write(out, &packed)?;
+            let _ = fs::remove_dir_all(&work_dir);
+            println!(
+                "Baked 12GB BitDistill .cart -> {} ({} B, Ed25519 pub={}...)",
+                out.display(),
+                packed.len(),
+                &manifest.public_key_hex[..16]
+            );
+            Ok(())
+        }
+    }
 }
 
 fn run_catalog(registry_url: &str, format: OutputFormat) -> Result<()> {
@@ -392,9 +644,28 @@ fn run_inspect(
     let tamper_rejected = verify_tamper_rejection(&raw, pinned_pub.as_ref());
     let mut unpacked = verify_and_unpack_cartridge(&raw, pinned_pub.as_ref(), None)?;
     let prof = parse_routing_prof(&unpacked.routing_prof_bytes)?;
-    let mut patch = decode_tpatch_158b(&unpacked.skill_158b_tpatch_bytes)?;
+    let is_v3 = unpacked
+        .skill_158b_tpatch_bytes
+        .starts_with(TPATCH_V3_MAGIC);
+    let mut patch = if is_v3 {
+        cart_core::format::DecodedTernaryPatch {
+            metadata: serde_json::json!({"format": "TPCH03-Walsh-Hadamard-H128"}),
+            num_layers: 30,
+            payload_bytes: unpacked.skill_158b_tpatch_bytes.len(),
+            total_trits: 0,
+            nonzero_trits: 0,
+            sparsity_zero_pct: 0.0,
+            layers: Vec::new(),
+        }
+    } else {
+        decode_tpatch_158b(&unpacked.skill_158b_tpatch_bytes)?
+    };
     let dsl = cart_core::analyzer::parse_protocol_dsl(&unpacked.invariants_dsl_yaml_bytes)?;
-    let probe = patch.execute_zero_multiply_audit_probe(&[0.25; 64]);
+    let probe = if is_v3 {
+        None
+    } else {
+        Some(patch.execute_zero_multiply_audit_probe(&[0.25; 64]))
+    };
     let base_anchor = unpacked.manifest.base_model_sha256.clone();
     let amnesia =
         CryptographicAmnesiaGuard::wipe(&mut unpacked, &mut patch, base_anchor.as_bytes());
@@ -411,9 +682,9 @@ fn run_inspect(
         "stream_ms": (stream_ms * 100.0).round() / 100.0,
         "tamper_1bit_rejected": tamper_rejected,
         "routing_prof": prof,
+        "tpatch_format": if is_v3 { "TPCH03" } else { "TPCH01" },
         "tpatch_layers": patch.num_layers,
         "tpatch_total_trits": patch.total_trits,
-        "tpatch_sparsity_zero_pct": (patch.sparsity_zero_pct * 100.0).round() / 100.0,
         "dsl_schema": dsl.schema,
         "dsl_rules": dsl.rules.len(),
         "ternary_probe": probe,
@@ -441,13 +712,29 @@ fn run_inspect(
             "  Routing Prof : {}x{} MoE, {} active top-25% experts ({:.1}%)",
             prof.n_layers, prof.n_experts, prof.active_top25_experts, prof.active_top25_pct
         );
-        println!("  1.58b TPatch : {} layers, {} trits ({:.2}% zero), {} add/sub ops, 0 float muls ({} us)", patch.num_layers, patch.total_trits, patch.sparsity_zero_pct, probe.nonzero_add_sub_ops, probe.exec_us);
+        println!(
+            "  1.58b TPatch : {} ({} layers, {} trits)",
+            if is_v3 {
+                "TPCH03 (H_128 FastWeight)"
+            } else {
+                "TPCH01 (Matryoshka Delta)"
+            },
+            patch.num_layers,
+            patch.total_trits
+        );
         println!(
             "  Protocol DSL : {} ({} rules)",
             dsl.schema,
             dsl.rules.len()
         );
-        println!("  Amnesia Wipe : {} trits + {} B zeroized in {:.3} ms (residual_trit_sum={}, base_intact={})", amnesia.zeroed_trits, amnesia.zeroed_bytes, amnesia.wipe_ms, amnesia.residual_trit_sum, amnesia.base_sha256_intact);
+        println!(
+            "  Amnesia Wipe : {} trits + {} B zeroized in {:.3} ms (residual_trit_sum={}, base_intact={})",
+            amnesia.zeroed_trits,
+            amnesia.zeroed_bytes,
+            amnesia.wipe_ms,
+            amnesia.residual_trit_sum,
+            amnesia.base_sha256_intact
+        );
     }
     Ok(())
 }
@@ -462,9 +749,12 @@ fn run_verify(
     file: Option<&Path>,
     preset: Option<DiffPreset>,
     repo: Option<&str>,
+    backend: VerifyBackend,
+    model: Option<&Path>,
+    engine_url: Option<&str>,
+    model_alias: &str,
+    allow_lan_engine: bool,
     export_prof: Option<&Path>,
-    basalt_url: Option<&str>,
-    allow_lan_basalt: bool,
     pubkey_hex: Option<&str>,
     format: OutputFormat,
     exit_on_blocker: bool,
@@ -492,19 +782,110 @@ fn run_verify(
     let tamper_rejected = verify_tamper_rejection(&raw, pinned_pub.as_ref());
     let mut unpacked = verify_and_unpack_cartridge(&raw, pinned_pub.as_ref(), None)?;
     if let Some(prof_path) = export_prof {
-        fs::write(prof_path, &unpacked.routing_prof_bytes)
-            .with_context(|| format!("failed to export routing.prof to {}", prof_path.display()))?;
+        let ext_b = match backend {
+            VerifyBackend::Strata => ExternalBackend::Strata,
+            VerifyBackend::Basalt => ExternalBackend::Basalt,
+            _ => ExternalBackend::CartDaemon,
+        };
+        export_compat_prof(&unpacked.routing_prof_bytes, ext_b, prof_path)?;
     }
 
     let prof = parse_routing_prof(&unpacked.routing_prof_bytes)?;
-    let mut patch = decode_tpatch_158b(&unpacked.skill_158b_tpatch_bytes)?;
-    let (analysis, feat) = analyze_diff(&diff_text, &unpacked.invariants_dsl_yaml_bytes, repo)?;
-    let probe = patch.execute_zero_multiply_audit_probe(&feat);
-
-    let basalt_stage2_status = match basalt_url {
-        Some(url) => check_local_basalt(url, allow_lan_basalt)?,
-        None => "not_configured (deterministic DSL + 1.58-bit zero-mul probe active)".to_string(),
+    let is_v3 = unpacked
+        .skill_158b_tpatch_bytes
+        .starts_with(TPATCH_V3_MAGIC);
+    let mut patch = if is_v3 {
+        cart_core::format::DecodedTernaryPatch {
+            metadata: serde_json::json!({"format": "TPCH03"}),
+            num_layers: 30,
+            payload_bytes: unpacked.skill_158b_tpatch_bytes.len(),
+            total_trits: 0,
+            nonzero_trits: 0,
+            sparsity_zero_pct: 0.0,
+            layers: Vec::new(),
+        }
+    } else {
+        decode_tpatch_158b(&unpacked.skill_158b_tpatch_bytes)?
     };
+    let (analysis, feat) = analyze_diff(&diff_text, &unpacked.invariants_dsl_yaml_bytes, repo)?;
+    let probe = if is_v3 {
+        None
+    } else {
+        Some(patch.execute_zero_multiply_audit_probe(&feat))
+    };
+
+    let model_path = model
+        .map(PathBuf::from)
+        .unwrap_or_else(default_nano_tbase_path);
+
+    let mut neural_verdict: Option<NeuralAuditVerdict> = None;
+    let external_engine_note;
+
+    match backend {
+        VerifyBackend::DslOnly => {
+            external_engine_note = "dsl-only (neural inference explicitly disabled)".to_string();
+        }
+        VerifyBackend::Strata | VerifyBackend::Basalt => {
+            let url = engine_url.unwrap_or("http://127.0.0.1:8091");
+            let ext_b = if backend == VerifyBackend::Strata {
+                ExternalBackend::Strata
+            } else {
+                ExternalBackend::Basalt
+            };
+            let res =
+                call_stock_openai_backend(url, ext_b, model_alias, &diff_text, allow_lan_engine)?;
+            external_engine_note =
+                format!("{} ({}): {}", res.backend, res.endpoint, res.response_text);
+        }
+        VerifyBackend::Daemon => {
+            let url = engine_url.unwrap_or("http://127.0.0.1:8097");
+            ensure_loopback_url(url, allow_lan_engine)?;
+            let base = url.trim_end_matches('/');
+            let _ = ureq::post(&format!("{base}/v1/cart/mount"))
+                .set("Content-Type", "application/octet-stream")
+                .send_bytes(&raw)?;
+            let v: NeuralAuditVerdict = ureq::post(&format!("{base}/v1/cart/audit"))
+                .set("Content-Type", "application/json")
+                .send_json(serde_json::json!({"diff": diff_text, "max_tokens": 24}))?
+                .into_json()?;
+            let _ = ureq::post(&format!("{base}/v1/cart/evict")).call();
+            external_engine_note = format!("cart-engine-daemon ({base})");
+            neural_verdict = Some(v);
+        }
+        VerifyBackend::Native | VerifyBackend::Auto => {
+            if let Some(url) = engine_url {
+                ensure_loopback_url(url, allow_lan_engine)?;
+                let base = url.trim_end_matches('/');
+                let _ = ureq::post(&format!("{base}/v1/cart/mount"))
+                    .set("Content-Type", "application/octet-stream")
+                    .send_bytes(&raw)?;
+                let v: NeuralAuditVerdict = ureq::post(&format!("{base}/v1/cart/audit"))
+                    .set("Content-Type", "application/json")
+                    .send_json(serde_json::json!({"diff": diff_text, "max_tokens": 24}))?
+                    .into_json()?;
+                let _ = ureq::post(&format!("{base}/v1/cart/evict")).call();
+                external_engine_note = format!("cart-engine-daemon ({base})");
+                neural_verdict = Some(v);
+            } else if model_path.exists() {
+                let loaded = load_tbase(&model_path)?;
+                let mut engine = BitNetEngine::new(loaded, 1024);
+                let _ = engine.mount_cartridge(&raw, pinned_pub.as_ref())?;
+                let v = engine.audit_diff_neural(&diff_text, 20)?;
+                let _ = engine.evict_cartridge();
+                external_engine_note = format!("cart-engine-native ({})", model_path.display());
+                neural_verdict = Some(v);
+            } else if backend == VerifyBackend::Native {
+                bail!(
+                    "--backend native requested, but {} does not exist. Run `cart init --tier nano` first.",
+                    model_path.display()
+                );
+            } else {
+                external_engine_note =
+                    "deterministic DSL + 1.58b probe (run `cart init --tier nano` to enable full 1.58-bit LLM inference)"
+                        .to_string();
+            }
+        }
+    }
 
     let base_anchor = unpacked.manifest.base_model_sha256.clone();
     let amnesia =
@@ -524,8 +905,9 @@ fn run_verify(
         stream_ms: (stream_ms * 100.0).round() / 100.0,
         routing_prof: prof,
         ternary_probe: probe,
+        neural_verdict,
+        external_engine_note,
         analysis,
-        basalt_stage2_status,
         amnesia,
     };
 
@@ -549,10 +931,22 @@ fn run_verify(
                 "- **Zero-Egress**: `{} B` metadata sent, **`0 B` private source code egress**",
                 receipt.outbound_metadata_bytes
             );
+            if let Some(nv) = &receipt.neural_verdict {
+                println!(
+                    "- **1.58-bit Rust `cart-engine` (`{}`)**: verdict=`{}` (`p_exploit={:.3}`, `H1={:.3}`, `{:.1} tok/s`, `{}`) — {}",
+                    nv.model_id,
+                    nv.verdict,
+                    nv.p_exploit,
+                    nv.first_token_entropy_h1,
+                    nv.decode_tok_per_sec,
+                    nv.backend,
+                    nv.rationale
+                );
+            }
             println!(
-                "- **1.58-bit Kernel & Amnesia**: `{} trits` (`{} add/sub ops`, `0 float muls`) -> `zeroize` wiped in `{:.3} ms` (`residual_trit_sum={}`)",
-                receipt.ternary_probe.total_trits,
-                receipt.ternary_probe.nonzero_add_sub_ops,
+                "- **Amnesia Wipe**: `{}` trits + `{}` B zeroized in `{:.3} ms` (`residual_trit_sum={}`)",
+                receipt.amnesia.zeroed_trits,
+                receipt.amnesia.zeroed_bytes,
                 receipt.amnesia.wipe_ms,
                 receipt.amnesia.residual_trit_sum
             );
@@ -595,14 +989,30 @@ fn run_verify(
                 receipt.routing_prof.n_experts,
                 receipt.routing_prof.active_top25_experts
             );
+            if let Some(nv) = &receipt.neural_verdict {
+                println!(
+                    "1.58b LLM     : {} | verdict={} (p_exploit={:.3}, H1={:.3}, gear={}, {:.1} tok/s, {})",
+                    nv.model_id,
+                    nv.verdict,
+                    nv.p_exploit,
+                    nv.first_token_entropy_h1,
+                    nv.gear_used,
+                    nv.decode_tok_per_sec,
+                    nv.backend
+                );
+                println!("  Rationale   : {}", nv.rationale);
+            } else {
+                println!("1.58b Engine  : {}", receipt.external_engine_note);
+            }
             println!(
-                "1.58b Probe   : {} layers | {} trits | {} add/sub ops | 0 float muls ({} us)",
-                receipt.ternary_probe.layers_executed,
-                receipt.ternary_probe.total_trits,
-                receipt.ternary_probe.nonzero_add_sub_ops,
-                receipt.ternary_probe.exec_us
+                "Amnesia Wipe  : {} trits + {} B zeroized in {:.3} ms (residual_trit_sum={}, mlock={}, base_intact={})",
+                receipt.amnesia.zeroed_trits,
+                receipt.amnesia.zeroed_bytes,
+                receipt.amnesia.wipe_ms,
+                receipt.amnesia.residual_trit_sum,
+                receipt.amnesia.mlock_protected,
+                receipt.amnesia.base_sha256_intact
             );
-            println!("Amnesia Wipe  : {} trits + {} B zeroized in {:.3} ms (residual_trit_sum={}, base_intact={})", receipt.amnesia.zeroed_trits, receipt.amnesia.zeroed_bytes, receipt.amnesia.wipe_ms, receipt.amnesia.residual_trit_sum, receipt.amnesia.base_sha256_intact);
             if receipt.analysis.findings.is_empty() {
                 println!("Findings      : 0 merge-blockers (PASS_SILENT)");
             } else {
@@ -646,7 +1056,6 @@ fn run_keygen(out_priv: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(out_priv, fs::Permissions::from_mode(0o600))?;
     }
-    // Print ONLY the public key hex; never print private key bytes.
     println!("{}", hex::encode(pub_bytes));
     Ok(())
 }
@@ -726,7 +1135,6 @@ fn run_sign_repack(input: &Path, privkey_file: &Path, out_dir: &Path) -> Result<
             signing_key: &signing_key,
             compress_sections: true,
         })?;
-        // Immediate self-verification + 1-bit tamper rejection test before saving
         let _verified = verify_and_unpack_cartridge(&packed, Some(&pub_arr), None)?;
         if !verify_tamper_rejection(&packed, Some(&pub_arr)) {
             bail!("self-check failed: 1-bit tamper was not rejected for {cart_id}");
@@ -748,6 +1156,42 @@ fn run_sign_repack(input: &Path, privkey_file: &Path, out_dir: &Path) -> Result<
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let res = match cli.command {
+        Commands::Init {
+            tier,
+            hf_dir,
+            out,
+            skip_smoke,
+        } => run_init(&tier, hf_dir.as_deref(), out.as_deref(), skip_smoke)
+            .map(|()| ExitCode::SUCCESS),
+        Commands::Prompt {
+            prompt,
+            model,
+            cart_file,
+            max_tokens,
+        } => run_prompt(&prompt, model.as_deref(), cart_file.as_deref(), max_tokens)
+            .map(|()| ExitCode::SUCCESS),
+        Commands::Bake {
+            mode,
+            docs,
+            dsl,
+            id,
+            version,
+            privkey_file,
+            out,
+            model,
+            max_slots,
+        } => run_bake(
+            mode,
+            &docs,
+            dsl.as_deref(),
+            &id,
+            &version,
+            &privkey_file,
+            &out,
+            model.as_deref(),
+            max_slots,
+        )
+        .map(|()| ExitCode::SUCCESS),
         Commands::Catalog {
             registry_url,
             format,
@@ -775,9 +1219,12 @@ fn main() -> ExitCode {
             file,
             preset,
             repo,
+            backend,
+            model,
+            engine_url,
+            model_alias,
+            allow_lan_engine,
             export_prof,
-            basalt_url,
-            allow_lan_basalt,
             pubkey_hex,
             format,
             exit_on_blocker,
@@ -790,9 +1237,12 @@ fn main() -> ExitCode {
             file.as_deref(),
             preset,
             repo.as_deref(),
+            backend,
+            model.as_deref(),
+            engine_url.as_deref(),
+            &model_alias,
+            allow_lan_engine,
             export_prof.as_deref(),
-            basalt_url.as_deref(),
-            allow_lan_basalt,
             pubkey_hex.as_deref(),
             format,
             exit_on_blocker,

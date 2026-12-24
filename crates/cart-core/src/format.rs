@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 pub const CART_MAGIC: &[u8; 8] = b"CART01\0\0";
 pub const TPATCH_MAGIC: &[u8; 8] = b"TPCH01\0\0";
+pub const TPATCH_V3_MAGIC: &[u8; 8] = b"TPCH03\0\0";
 pub const MAX_DECOMPRESSED_SECTION_BYTES: usize = 64 * 1024 * 1024;
 pub const REQUIRED_SECTIONS: [&str; 3] =
     ["routing_prof", "skill_158b_tpatch", "invariants_dsl_yaml"];
@@ -520,6 +521,22 @@ fn build_trit_lut() -> [[i8; 5]; 243] {
         }
     }
     lut
+}
+
+pub fn pack_trits_160bpw(trits: &[i8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(trits.len().div_ceil(5));
+    for chunk in trits.chunks(5) {
+        let mut val: u16 = 0;
+        let mut mul: u16 = 1;
+        for j in 0..5 {
+            let t = *chunk.get(j).unwrap_or(&0);
+            let c = (t.clamp(-1, 1) + 1) as u16;
+            val += c * mul;
+            mul *= 3;
+        }
+        out.push(val as u8);
+    }
+    out
 }
 
 pub fn unpack_trits_160bpw(buf: &[u8], expected_len: usize) -> Result<Vec<i8>> {
