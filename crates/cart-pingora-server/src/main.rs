@@ -18,7 +18,7 @@ use pingora_http::ResponseHeader;
 use pingora_proxy::{http_proxy_service, ProxyHttp, Session};
 use serde::Serialize;
 
-const GATEWAY_ID: &str = "laplace-pingora-cart-gateway/0.2.0";
+const GATEWAY_ID: &str = "laplace-pingora-cart-gateway/0.1.0";
 const ENGINE_ID: &str = "cloudflare-pingora/0.9.1";
 const RATE_LIMIT_PER_MIN: usize = 60;
 
@@ -326,7 +326,8 @@ impl ProxyHttp for CartPingoraGateway {
                                 "ternary_params": 2080000000u64,
                                 "packed_160bpw_mb": 416.8,
                                 "tbase_total_mb": 755.0,
-                                "hardware_req": "0 GPU (Pure-Rust AVX2/NEON zero-multiply CPU)",
+                                "hardware_req": "0 GPU (Pure-Rust AVX2/NEON zero-multiply CPU) or NVIDIA GPU (zero-SDK embedded CUDA PTX 7.5)",
+                                "release_binaries_url": "https://github.com/Laplace-Labs-inc/gatediff/releases/tag/v0.1.0",
                                 "install_cmd": "cart init --tier nano"
                             },
                             {

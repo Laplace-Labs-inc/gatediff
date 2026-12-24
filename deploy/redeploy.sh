@@ -11,9 +11,10 @@ TARBALL="/tmp/gatediff-release.tar.gz"
 SEED_V2="/home/jinhyeok/.gemini/antigravity/scratch/ternary-stream-os/outputs/l1_consensus_audit_v2.cart"
 SEED_V1="/home/jinhyeok/.gemini/antigravity/scratch/ternary-stream-os/outputs/l1_consensus_audit.cart"
 
-echo "[1/5] Building static Go Linux binary (CGO_ENABLED=0)..."
+echo "[1/5] Building static Go Linux binaries (CGO_ENABLED=0)..."
 mkdir -p "$ROOT_DIR/dist"
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/gatediff-server ./cmd/gatediff-server)
+(cd "$ROOT_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/gatediff ./cmd/gatediff)
 
 echo "[2/5] Building static Rust Linux binaries (x86_64-unknown-linux-musl: cart + cart-engine + Pingora cart-gateway)..."
 (cd "$ROOT_DIR" && cargo build --release --target x86_64-unknown-linux-musl --bin cart --bin cart-engine --bin cart-gateway)
@@ -106,7 +107,8 @@ PY
     sudo /opt/gatediff/cart sign-repack \
       --input /opt/gatediff/seed_base.cart \
       --privkey-file /etc/gatediff/cart_ed25519.key \
-      --out-dir /var/lib/gatediff/cartridges
+      --out-dir /var/lib/gatediff/cartridges \
+      --set-version 0.1.0
     sudo rm -f /opt/gatediff/seed_base.cart
     sudo chown -R gatediff:gatediff /var/lib/gatediff/cartridges
   fi

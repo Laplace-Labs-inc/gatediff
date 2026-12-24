@@ -25,7 +25,7 @@ fn default_hw_tier() -> String {
 }
 
 fn default_client_version() -> String {
-    "cart-cli/0.2.0".to_string()
+    "cart-cli/0.1.0".to_string()
 }
 
 fn is_allowed_metadata_char(c: char) -> bool {
@@ -86,7 +86,7 @@ mod tests {
             cartridge_id: "laplace/op-stack-diff-audit.cart".to_string(),
             archetype: "rust_l1_execution".to_string(),
             hw_tier: "pro_full_r16".to_string(),
-            client_version: "cart-cli/0.2.0".to_string(),
+            client_version: "cart-cli/0.1.0".to_string(),
         };
         let bytes = serde_json::to_vec(&req).unwrap();
         assert!(bytes.len() < 160);

@@ -13,7 +13,7 @@ use clap::{Parser, Subcommand};
 #[derive(Parser)]
 #[command(
     name = "cart-engine",
-    version = "0.2.0",
+    version = "0.1.0",
     about = "From-scratch 100% Pure-Rust 1.58-bit zero-multiply LLM engine & zero-restart .cart hot-swap daemon"
 )]
 struct Cli {
@@ -51,7 +51,7 @@ enum Commands {
 fn write_http_json(stream: &mut TcpStream, status: &str, body: &serde_json::Value) -> Result<()> {
     let payload = serde_json::to_vec(body)?;
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Engine: cart-engine-rust/0.2.0\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Engine: cart-engine-rust/0.1.0\r\n\r\n",
         payload.len()
     );
     stream.write_all(resp.as_bytes())?;
@@ -103,7 +103,7 @@ fn handle_client(mut stream: TcpStream, engine: Arc<Mutex<BitNetEngine>>) -> Res
                 "200 OK",
                 &serde_json::json!({
                     "ok": true,
-                    "engine": "cart-engine-rust/0.2.0",
+                    "engine": "cart-engine-rust/0.1.0",
                     "backend": eng.active_backend_name(),
                     "cuda_active": eng.is_cuda_active(),
                     "cuda_probe": probe_cuda_driver(),

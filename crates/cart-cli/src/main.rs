@@ -25,12 +25,12 @@ use clap::{Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_REGISTRY_URL: &str = "https://gatediff.laplace-labs.com";
-const CLIENT_VERSION: &str = "cart-cli/0.2.0";
+const CLIENT_VERSION: &str = "cart-cli/0.1.0";
 
 #[derive(Parser)]
 #[command(
     name = "cart",
-    version = "0.2.0",
+    version = "0.1.0",
     about = "Zero-Egress Open-Source Pure-Rust 1.58-bit Runtime CLI (cart-engine + Pingora Registry)"
 )]
 struct Cli {
@@ -75,7 +75,7 @@ enum Commands {
         dsl: Option<PathBuf>,
         #[arg(long, default_value = "laplace/custom-local.cart")]
         id: String,
-        #[arg(long, default_value = "1.0.0")]
+        #[arg(long, default_value = "0.1.0")]
         version: String,
         #[arg(long)]
         privkey_file: PathBuf,
@@ -170,6 +170,8 @@ enum Commands {
         privkey_file: PathBuf,
         #[arg(long)]
         out_dir: PathBuf,
+        #[arg(long)]
+        set_version: Option<String>,
     },
 }
 
@@ -1143,7 +1145,12 @@ fn run_keygen(out_priv: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run_sign_repack(input: &Path, privkey_file: &Path, out_dir: &Path) -> Result<()> {
+fn run_sign_repack(
+    input: &Path,
+    privkey_file: &Path,
+    out_dir: &Path,
+    set_version: Option<&str>,
+) -> Result<()> {
     let priv_hex = fs::read_to_string(privkey_file)
         .with_context(|| format!("failed to read signing key {}", privkey_file.display()))?;
     let priv_raw = hex::decode(priv_hex.trim()).context("invalid Ed25519 private key hex")?;
@@ -1206,7 +1213,7 @@ fn run_sign_repack(input: &Path, privkey_file: &Path, out_dir: &Path) -> Result<
     for (cart_id, filename, archetypes) in packs {
         let (packed, manifest) = pack_cartridge(PackCartridgeParams {
             cartridge_id: cart_id,
-            version: &src.manifest.version,
+            version: set_version.unwrap_or(&src.manifest.version),
             target_archetypes: archetypes.into_iter().map(str::to_string).collect(),
             base_model_id: &src.manifest.base_model_id,
             base_model_sha256: &src.manifest.base_model_sha256,
@@ -1351,7 +1358,9 @@ fn main() -> ExitCode {
             input,
             privkey_file,
             out_dir,
-        } => run_sign_repack(&input, &privkey_file, &out_dir).map(|()| ExitCode::SUCCESS),
+            set_version,
+        } => run_sign_repack(&input, &privkey_file, &out_dir, set_version.as_deref())
+            .map(|()| ExitCode::SUCCESS),
     };
 
     match res {

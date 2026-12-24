@@ -57,20 +57,22 @@ jobs:
 Everything — the from-scratch **100% Pure-Rust 1.58-bit Zero-Multiply LLM Engine** (`crates/cart-engine`: AVX2 `vpshufb`+`vpsignb` CPU + native zero-`nvcc` dynamic `libcuda.so.1` embedded PTX 7.5 GPU, 0 Python, 0 PyTorch, 0 C++), the **Zero-Egress CLI** (`crates/cart-cli`), and the **Cloudflare `Pingora 0.9.1` `.cart` Streaming Gateway** (`crates/cart-pingora-server`) — is MIT open-source Rust:
 
 ```bash
-# 1) Install the Pure-Rust `cart` CLI & `cart-engine` daemon
-cargo install --git https://github.com/Laplace-Labs-inc/gatediff cart-cli cart-engine
+# 1) Install `v0.1.0` prebuilt Linux binary (2 seconds, 0 toolchain required) OR build from source via Cargo
+curl -fsSL https://github.com/Laplace-Labs-inc/gatediff/releases/download/v0.1.0/cart-linux-x86_64-musl -o cart && chmod +x cart
+# (With NVIDIA GPU zero-SDK CUDA PTX 7.5 acceleration: download `cart-linux-x86_64-cuda`, or compile via Cargo:)
+# cargo install --git https://github.com/Laplace-Labs-inc/gatediff --tag v0.1.0 cart-cli cart-engine
 
 # 2) Initialize downloadable MIT 1.58-bit BitNet b1.58 2B4T base (TBASE01, 0 GPU required)
-cart init --tier nano
+./cart init --tier nano
 
 # 3) Run direct 1.58-bit zero-multiply generation (`--device auto|cuda|cpu`) or live signed .cart diff verification (0 B source egress)
-cart prompt "What is the capital of France? Answer in one word."
-cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
+./cart prompt "What is the capital of France? Answer in one word."
+./cart verify --pack laplace/op-stack-diff-audit.cart --preset op-reth-prune
 
 # 4) Run zero-restart .cart hot-swap daemon OR bake your own .cart locally on a single 12 GB GPU (0 B cloud egress)
 cart-engine serve --listen 127.0.0.1:8097 --device auto
-cart bake --mode hadamard --docs ./SPEC.md --privkey-file ./my.key --out ./custom.cart
-cart bake --mode bitdistill --docs ./SPEC.md --privkey-file ./my.key --out ./v3.cart
+./cart bake --mode hadamard --docs ./SPEC.md --privkey-file ./my.key --out ./custom.cart
+./cart bake --mode bitdistill --docs ./SPEC.md --privkey-file ./my.key --out ./custom_bd.cart
 ```
 
 ### Empirical `cart-engine` & 12 GB Local `BitDistill` V3 (`v3.0.0`) Benchmarks (RTX 5070 Ti 12 GB + Ultra 9 275HX)

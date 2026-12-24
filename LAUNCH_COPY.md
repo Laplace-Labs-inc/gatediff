@@ -1,4 +1,4 @@
-# Laplace Registry / GateDiff v0.2 — Research-First Launch Copy (HN / X / GeekNews / Reddit)
+# Laplace Registry / GateDiff v0.1.0 — Research-First Launch Copy (HN / X / GeekNews / Reddit)
 
 > **Strategy**: Lead with **primary empirical research** (`https://gatediff.laplace-labs.com/report`), NOT a generic product pitch. Every claim links directly to live public GitHub `go.mod` / `Cargo.toml` manifests and commit SHAs (zero FUD, 100% verifiable).
 

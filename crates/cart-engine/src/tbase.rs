@@ -535,20 +535,69 @@ pub fn discover_local_hf_bitnet_dir() -> Option<PathBuf> {
 }
 
 fn download_file(url: &str, dest: &Path) -> Result<()> {
-    let resp = ureq::get(url)
+    if dest.exists() && fs::metadata(dest)?.len() > 0 {
+        eprintln!(
+            "[cart init] reusing already downloaded {}",
+            dest.file_name().and_then(|s| s.to_str()).unwrap_or("file")
+        );
+        return Ok(());
+    }
+    let agent = ureq::AgentBuilder::new()
+        .redirects(10)
+        .user_agent("cart-cli/0.1.0")
+        .timeout_connect(std::time::Duration::from_secs(30))
+        .timeout_read(std::time::Duration::from_secs(120))
+        .build();
+    let resp = agent
+        .get(url)
         .call()
         .with_context(|| format!("failed to download {url}"))?;
+    let total_bytes: Option<u64> = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse::<u64>().ok());
     let mut reader = resp.into_reader();
-    let mut f = File::create(dest)?;
+    let part_path = dest.with_extension("part");
+    let mut f = File::create(&part_path)?;
     let mut buf = vec![0u8; 256 * 1024];
+    let mut downloaded: u64 = 0;
+    let mut next_report: u64 = 32 * 1024 * 1024;
+    let t0 = std::time::Instant::now();
+    let label = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("artifact");
     loop {
         let n = reader.read(&mut buf)?;
         if n == 0 {
             break;
         }
         f.write_all(&buf[..n])?;
+        downloaded += n as u64;
+        if downloaded >= next_report {
+            let elapsed = t0.elapsed().as_secs_f64().max(0.001);
+            let mib = (downloaded as f64) / (1024.0 * 1024.0);
+            let speed = mib / elapsed;
+            if let Some(tot) = total_bytes {
+                let tot_mib = (tot as f64) / (1024.0 * 1024.0);
+                let pct = (downloaded as f64) * 100.0 / (tot.max(1) as f64);
+                eprintln!(
+                    "[cart init]   {label}: {mib:.1} / {tot_mib:.1} MiB ({pct:.1}%) @ {speed:.1} MiB/s"
+                );
+            } else {
+                eprintln!("[cart init]   {label}: {mib:.1} MiB @ {speed:.1} MiB/s");
+            }
+            next_report += 32 * 1024 * 1024;
+        }
     }
     f.flush()?;
+    drop(f);
+    fs::rename(&part_path, dest)?;
+    let elapsed = t0.elapsed().as_secs_f64().max(0.001);
+    let mib = (downloaded as f64) / (1024.0 * 1024.0);
+    eprintln!(
+        "[cart init]   {label}: done ({mib:.2} MiB in {elapsed:.1}s, {:.1} MiB/s)",
+        mib / elapsed
+    );
     Ok(())
 }
 
