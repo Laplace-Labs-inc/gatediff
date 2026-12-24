@@ -11,9 +11,8 @@
 //!   `ld.global.cg.u32` `verify_zero_slab_kernel` proving `gpu_residual_or == 0`.
 
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use cart_core::format::DecodedTernaryPatch;
 
 use crate::bitnet::FastWeightKvPrefix;
@@ -1117,6 +1116,8 @@ L_VZ_END:
 #[cfg(all(target_os = "linux", not(target_env = "musl")))]
 mod imp {
     use super::*;
+    use anyhow::anyhow;
+    use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 
     type CuResult = c_int;
     type CuDevice = c_int;

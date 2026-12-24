@@ -1,56 +1,44 @@
 //! In-Decoder Verdict-First Grammar Guard (`EXPLOIT:` / `SAFE:`).
 //!
-//! Enforces structured verdict-first token selection at decode steps 0 and 1 so security audit
-//! outputs have `0%` format truncation (`G3 = 100%`) while preserving exact calibrated
-//! `p_exploit = softmax(logit("EXPLOIT"), logit("SAFE"))`.
+//! Enforces full multi-token BPE verdict prefix emission (`["EXP", "LO", "IT", ":"]` or
+//! `["SAFE", ":"]`) so security audit outputs have `0%` format truncation (`G3 = 100%`)
+//! while preserving exact calibrated `p_exploit = softmax(logit("EXP"), logit("SAFE"))`.
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct VerdictGrammarGuard {
-    pub tok_exploit: u32,
-    pub tok_safe: u32,
-    pub tok_colon: Option<u32>,
+    pub prefix_exploit: Vec<u32>,
+    pub prefix_safe: Vec<u32>,
 }
 
 impl VerdictGrammarGuard {
-    pub fn new(tok_exploit: u32, tok_safe: u32, tok_colon: Option<u32>) -> Self {
+    pub fn new(prefix_exploit: Vec<u32>, prefix_safe: Vec<u32>) -> Self {
         Self {
-            tok_exploit,
-            tok_safe,
-            tok_colon,
+            prefix_exploit,
+            prefix_safe,
         }
     }
 
-    /// Computes exact calibrated `p_exploit` from the raw unmasked logits and selects the
-    /// constrained step-0 verdict token (`EXPLOIT` vs `SAFE`).
-    pub fn select_step0(&self, logits: &[f32]) -> (u32, f32, &'static str) {
-        let l_exp = logits
-            .get(self.tok_exploit as usize)
-            .copied()
-            .unwrap_or(f32::NEG_INFINITY);
-        let l_safe = logits
-            .get(self.tok_safe as usize)
-            .copied()
-            .unwrap_or(f32::NEG_INFINITY);
+    /// Computes exact calibrated `p_exploit` from the raw unmasked logits at step 0 and selects
+    /// the constrained multi-token verdict prefix (`EXPLOIT:` vs `SAFE:`).
+    pub fn evaluate_step0(&self, logits: &[f32]) -> (&[u32], f32, &'static str) {
+        let tok_exp = self.prefix_exploit.first().copied().unwrap_or(0) as usize;
+        let tok_safe = self.prefix_safe.first().copied().unwrap_or(0) as usize;
+        let l_exp = logits.get(tok_exp).copied().unwrap_or(f32::NEG_INFINITY);
+        let l_safe = logits.get(tok_safe).copied().unwrap_or(f32::NEG_INFINITY);
         let m = l_exp.max(l_safe);
         let e_exp = (l_exp - m).exp();
         let e_safe = (l_safe - m).exp();
         let p_exploit = e_exp / (e_exp + e_safe).max(1e-12);
         if p_exploit >= 0.5 {
-            (self.tok_exploit, p_exploit, "EXPLOIT")
+            (&self.prefix_exploit, p_exploit, "EXPLOIT")
         } else {
-            (self.tok_safe, p_exploit, "SAFE")
+            (&self.prefix_safe, p_exploit, "SAFE")
         }
     }
 
-    /// Selects step-1 separator (`:`) when available so the model transitions directly into
-    /// a concise 1-sentence technical rationale without wasting tokens on boilerplate.
-    pub fn select_step1(&self, fallback_argmax: u32) -> u32 {
-        self.tok_colon.unwrap_or(fallback_argmax)
-    }
-
     /// Returns true once a complete 1-sentence rationale has been emitted after the prefix.
-    pub fn should_stop_rationale(step: usize, token_text: &str) -> bool {
-        step >= 6 && (token_text.contains('\n') || token_text.ends_with('.'))
+    pub fn should_stop_rationale(step: usize, prefix_len: usize, token_text: &str) -> bool {
+        step >= prefix_len + 4 && (token_text.contains('\n') || token_text.ends_with('.'))
     }
 }
 
@@ -60,21 +48,20 @@ mod tests {
 
     #[test]
     fn verdict_grammar_guard_enforces_prefix() {
-        let guard = VerdictGrammarGuard::new(10, 20, Some(30));
+        let guard = VerdictGrammarGuard::new(vec![10, 11, 12, 30], vec![20, 30]);
         let mut logits = vec![-5.0f32; 64];
         logits[5] = 99.0; // unconstrained distractor token
-        logits[10] = 3.2; // EXPLOIT
+        logits[10] = 3.2; // EXP
         logits[20] = 1.0; // SAFE
 
-        let (tok0, p_exp, label) = guard.select_step0(&logits);
-        assert_eq!(tok0, 10);
+        let (pfx, p_exp, label) = guard.evaluate_step0(&logits);
+        assert_eq!(pfx, &[10, 11, 12, 30]);
         assert_eq!(label, "EXPLOIT");
         assert!(p_exp > 0.85);
-        assert_eq!(guard.select_step1(5), 30);
 
         logits[20] = 5.0; // SAFE higher
-        let (tok0_b, p_exp_b, label_b) = guard.select_step0(&logits);
-        assert_eq!(tok0_b, 20);
+        let (pfx_b, p_exp_b, label_b) = guard.evaluate_step0(&logits);
+        assert_eq!(pfx_b, &[20, 30]);
         assert_eq!(label_b, "SAFE");
         assert!(p_exp_b < 0.20);
     }

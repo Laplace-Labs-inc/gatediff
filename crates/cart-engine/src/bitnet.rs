@@ -812,23 +812,11 @@ impl BitNetEngine {
         }
 
         let (_, h1, margin12) = argmax_and_entropy(&logits);
-        let tok_exp = self
-            .model
-            .tokenizer
-            .encode("EXPLOIT")
-            .first()
-            .copied()
-            .unwrap_or(0);
-        let tok_safe = self
-            .model
-            .tokenizer
-            .encode("SAFE")
-            .first()
-            .copied()
-            .unwrap_or(0);
-        let tok_colon = self.model.tokenizer.encode(":").first().copied();
-        let guard = VerdictGrammarGuard::new(tok_exp, tok_safe, tok_colon);
-        let (step0_id, p_exploit, verdict) = guard.select_step0(&logits);
+        let pfx_exp = self.model.tokenizer.encode("EXPLOIT:");
+        let pfx_safe = self.model.tokenizer.encode("SAFE:");
+        let guard = VerdictGrammarGuard::new(pfx_exp, pfx_safe);
+        let (chosen_prefix, p_exploit, verdict) = guard.evaluate_step0(&logits);
+        let prefix_len = chosen_prefix.len();
 
         let gear_used = if h1 > 1.25 || (p_exploit - 0.5).abs() < 0.25 {
             "auto_escalated_low"
@@ -838,11 +826,11 @@ impl BitNetEngine {
         let budget = if gear_used == "auto_escalated_low" {
             max_rationale_tokens.max(32)
         } else {
-            max_rationale_tokens.min(18)
+            max_rationale_tokens.min(20).max(prefix_len + 8)
         };
 
         let mut gen_ids = Vec::with_capacity(budget);
-        let mut next_id = step0_id;
+        let mut next_id = chosen_prefix.first().copied().unwrap_or(0);
         let t_dec = Instant::now();
         for step in 0..budget {
             if next_id == self.model.tokenizer.eos_id || next_id == self.model.tokenizer.eot_id {
@@ -850,19 +838,19 @@ impl BitNetEngine {
             }
             gen_ids.push(next_id);
             let tok_str = self.model.tokenizer.decode_token(next_id);
-            if VerdictGrammarGuard::should_stop_rationale(step, &tok_str) {
+            if VerdictGrammarGuard::should_stop_rationale(step, prefix_len, &tok_str) {
                 break;
             }
             if step + 1 == budget || pos >= self.max_seq {
                 break;
             }
-            logits = self.forward_token(next_id, pos, &mut kv, None, true)?;
+            let in_forced_prefix = step + 1 < prefix_len;
+            logits = self.forward_token(next_id, pos, &mut kv, None, !in_forced_prefix)?;
             pos += 1;
-            let raw_next = argmax(&logits);
-            next_id = if step == 0 {
-                guard.select_step1(raw_next)
+            next_id = if in_forced_prefix {
+                chosen_prefix[step + 1]
             } else {
-                raw_next
+                argmax(&logits)
             };
         }
         let decode_ms = (t_dec.elapsed().as_micros() as f64) / 1000.0;
