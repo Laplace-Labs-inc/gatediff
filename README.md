@@ -4,6 +4,8 @@
 
 **Code-Level Release & Upstream Patch-Parity Registry for Rust/Go L1s, Rollups & Bridges — paired with a Zero-Egress Local Differential Verification Gate.**
 
+> **Release Status (`v0.1.0` — Working Open-Source MVP)**: `v0.1.0` ships a complete, reproducible end-to-end MVP on the MIT **`BitNet b1.58 2B4T` Nano Tier (`2B` params, `4K` context)** to prove Pure-Rust zero-multiply CPU/CUDA PTX execution (`122.4 tok/s`), 12 GB local `BitDistill` (`3.01 GiB` VRAM, `45.8% → 87.5%` unseen holdout), and hardware-verified CPU+GPU cryptographic amnesia (`1.21 ms`). Because `2B / 4K` is an intentionally small MVP base (not a frontier 35B+ model), scaling 100% zero-multiply ternary to `35B–671B` MoEs is being built next under **`Stream-BitDistill`** — see our first empirical `Qwen4-35B-A3B` (`1.59 GiB` peak bake VRAM) study in [`docs/STREAM_BITDISTILL_QWEN4_RESULTS.md`](docs/STREAM_BITDISTILL_QWEN4_RESULTS.md).
+
 - **Live 26-Protocol Registry**: https://gatediff.laplace-labs.com
 - **Q4 2026 Research Teardown (`go.mod replace` & Downstream Fork Blindspot)**: https://gatediff.laplace-labs.com/report
 - **Raw Registry JSON API**: https://gatediff.laplace-labs.com/api/registry
@@ -82,6 +84,9 @@ cart-engine serve --listen 127.0.0.1:8097 --device auto
   - **Base `BitNet b1.58 2B4T` (Unmounted)**: `11/24 (45.8%)` (`TP 9/12`, `SAFE 2/12`, `p_exploit` separation `-0.0014`, `118.4 tok/s`).
   - **Mounted V3 `.cart` (`24.21 ms` zero-restart GPU hot-swap)**: **`21/24 (87.5%)`** (**`+41.7%p`**, `TP 11/12 = 91.7%`, `SAFE 10/12 = 83.3%`, `p_exploit` separation **`+0.6772`**, **`108.2 tok/s`** with all 84 layers fused live on GPU).
   - **CPU + GPU Hardware Cryptographic Amnesia**: **`1.21 ms`** (`RAM residual_trit_sum=0`, **`8,650,752 B` GPU VRAM zeroed & verified via L1-bypassing `ld.global.cg.u32` `gpu_residual_or=0`**).
+- **Honest `v0.1.0` MVP Scope & Next-Gen `Stream-BitDistill` (`Qwen4-35B-A3B`) Scaling Proof**:
+  - `v0.1.0` Nano Tier (`BitNet b1.58 2B4T`, `2B` params / `4K` ctx) is an honest **working MVP** proving the zero-SDK Rust PTX engine, `.cart` hot-swap, and local `BitDistill` loop — not a replacement for 35B+ reasoning models on long cross-file diffs.
+  - To scale 100% zero-multiply ternary to `35B–671B` on consumer 12 GB GPUs, [`scripts/stream_bitdistill_qwen4.py`](scripts/stream_bitdistill_qwen4.py) streams all `34.491 B` linear weights of `Qwen4-35B-A3B` in **`~3 min` at `1.59–1.62 GiB` peak GPU VRAM** (`SBD1` base-3 round-trip diff `0.0`). Our **0%-Clipping 4-Plane Balanced Ternary Core** (`dense_i8 25.28 dB`, `head_i8 30.66 dB`, `hc_fp8 23.40 dB`) achieves **`4/8 (50.0%)`** on `D3` Python coding (2× prior `STQ-1.58bpw` PTQ `2/8`, vs `6/8` untouched `NVFP4` Teacher), while full training-free unrotated 1-Plane experts confirm the `SwiGLU 3.43 dB` wall (`0/8` at `1.98–2.36 bpw`, `1/8` at `2.83 bpw`), cleanly motivating `Stream-BitDistill v2` (online $H_{128}$ PTX + activation-driven Domino STE). Full numbers: [`docs/STREAM_BITDISTILL_QWEN4_RESULTS.md`](docs/STREAM_BITDISTILL_QWEN4_RESULTS.md).
 
 ### Live Pingora `.cart` & `TBASE01` Endpoints
 - `GET https://gatediff.laplace-labs.com/v1/models/catalog` — Downloadable `TBASE01` Tier Nano (`BitNet b1.58 2B4T`, MIT) & Tier Pro (`Strata`/`Basalt` compat) catalog
