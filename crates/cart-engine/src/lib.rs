@@ -4,6 +4,7 @@ pub mod compat;
 pub mod cuda;
 pub mod grammar;
 pub mod kernels;
+pub mod moe_stream;
 pub mod multiplane;
 pub mod qwen2_v2;
 pub mod tbase;

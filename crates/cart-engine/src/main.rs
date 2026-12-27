@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result};
 use cart_engine::bitnet::{BitNetEngine, DevicePreference};
 use cart_engine::kernels::probe_cuda_driver;
+use cart_engine::moe_stream::{run_moe_stream_bench, LoadedTbase3Archive};
 use cart_engine::multiplane::{verify_real_layer_fixture, CudaMultiPlaneEngine};
 use cart_engine::qwen2_v2::{load_tbase2, run_qwen2_v2_prompt, Qwen2V2Session};
 use cart_engine::tbase::{default_nano_tbase_path, load_tbase};
@@ -79,6 +80,19 @@ enum Commands {
         max_seq: usize,
         #[arg(long, env = "CART_DEVICE", default_value = "auto")]
         device: String,
+    },
+    /// Benchmark & verify TBASE03 zero-multiply MoE streaming engine (.prof-pinned + LRU GDDR7 cache + GPU amnesia)
+    BenchMoe {
+        #[arg(long)]
+        model: PathBuf,
+        #[arg(long, default_value_t = 1024)]
+        vram_cache_mb: usize,
+        #[arg(long, default_value_t = 0.6)]
+        pin_ratio: f32,
+        #[arg(long, default_value_t = 32)]
+        steps: usize,
+        #[arg(long)]
+        ref_check: Option<PathBuf>,
     },
 }
 
@@ -592,6 +606,24 @@ fn main() -> Result<()> {
                 let sess_ref = Arc::clone(&session);
                 let _ = handle_client_v2(s, sess_ref);
             }
+            Ok(())
+        }
+        Commands::BenchMoe {
+            model,
+            vram_cache_mb,
+            pin_ratio,
+            steps,
+            ref_check,
+        } => {
+            let archive = LoadedTbase3Archive::load(&model)?;
+            let report = run_moe_stream_bench(
+                &archive,
+                vram_cache_mb,
+                pin_ratio,
+                steps,
+                ref_check.as_deref(),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
     }

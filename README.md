@@ -62,6 +62,8 @@ git diff origin/main...HEAD | ./gatediff --local-engine http://127.0.0.1:8097 --
 - **`Qwen4-35B-A3B` (`34.491B` Params) 100% Zero-Multiply 34-Task Arena** ([`docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md`](docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md)):
   - `Run D` (`4P Core + 100% 2P g=32`, `15.72 GB / 3.65 bpw`, `1.48 GiB` bake VRAM): **`29/34 (85.3% = 90.6% retention)`**, **100% lossless `26/26`** across D1 Extract (`8/8`), D2 Context (`6/6`), D4 Korean (`6/6`), D5 Math/Logic (`6/6`), and **`6/8 (75.0%, 157.1 tok/s)`** on D3 Python coding (matching Teacher `NVFP4` `6/8 @ 138.7 tok/s`).
   - `Run E` (`4P Core + 50% Hot 2P / 50% Cold 1P`, `11.64 GiB / 2.90 bpw`): **`4/8 (50.0%, 159.3 tok/s)`** on D3 coding (2× prior `STQ-1.58bpw` `2/8`).
+- **Pure-Rust `TBASE03` `Qwen4-35B-A3B` MoE Streaming Engine (`cart-engine bench-moe`)** ([`docs/TBASE03_QWEN4_MOE_STREAMING_RESULTS.md`](docs/TBASE03_QWEN4_MOE_STREAMING_RESULTS.md)):
+  - Zero-copy `mmap` + `.prof`-pinned + dynamic LRU GDDR7 expert cache executing real `Qwen4-35B-A3B` Top-8 routed + shared SwiGLU experts in Pure Rust PTX 7.5 (`teacher_cos = 0.96478`, `11.62 dB`, **`793.9 us/layer` warm / `1,441.4 us/layer` at 33% VRAM pool**, **`267.4 MB` LRU+scratch VRAM wiped with `gpu_residual_or=0`**).
 
 ---
 
