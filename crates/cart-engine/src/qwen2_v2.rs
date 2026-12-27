@@ -1663,9 +1663,8 @@ pub fn run_qwen2_v2_prompt(
     };
 
     let mut gen_ids = Vec::with_capacity(max_tokens);
-    let mut pos = prompt_ids.len();
     let t_dec = Instant::now();
-    for step in 0..max_tokens {
+    for (pos, step) in (prompt_ids.len()..).zip(0..max_tokens) {
         let next = argmax_f32(&logits);
         if next == model.tokenizer.eos_id || next == model.tokenizer.eot_id {
             break;
@@ -1678,7 +1677,6 @@ pub fn run_qwen2_v2_prompt(
             Some(g) => g.forward_token(next, pos, true)?,
             None => cpu_opt.as_mut().unwrap().forward_token(next, pos, true),
         };
-        pos += 1;
     }
     let decode_ms = t_dec.elapsed().as_secs_f64() * 1000.0;
     let tok_s = if gen_ids.len() > 1 && decode_ms > 0.0 {
@@ -1937,9 +1935,8 @@ impl Qwen2V2Session {
         let prefill_ms = t_pre.elapsed().as_secs_f64() * 1000.0;
 
         let mut gen_ids = Vec::with_capacity(gen_budget);
-        let mut pos = prompt_ids.len();
         let t_dec = Instant::now();
-        for step in 0..gen_budget {
+        for (pos, step) in (prompt_ids.len()..).zip(0..gen_budget) {
             let next = argmax_f32(&logits);
             if next == self.model.tokenizer.eos_id || next == self.model.tokenizer.eot_id {
                 break;
@@ -1952,7 +1949,6 @@ impl Qwen2V2Session {
                 Some(g) => g.forward_token(next, pos, true)?,
                 None => cpu_opt.as_mut().unwrap().forward_token(next, pos, true),
             };
-            pos += 1;
         }
         let decode_ms = t_dec.elapsed().as_secs_f64() * 1000.0;
         let tok_s = if gen_ids.len() > 1 && decode_ms > 0.0 {

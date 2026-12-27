@@ -30,12 +30,18 @@ func TestScanDetectsCoreSecurityAndLogicBlockers(t *testing.T) {
 	if report.Verdict != "BLOCK_MERGE" {
 		t.Fatalf("expected BLOCK_MERGE, got %s", report.Verdict)
 	}
-	// Hard cap: max 3 findings per PR even when 4+ candidates exist!
+	// Default inline cap: top 3 findings inline, remaining real blockers preserved in OverflowFindings (never miscounted as FPs!)
 	if len(report.Findings) != MaxBlockersPerPR {
-		t.Fatalf("expected hard cap of %d findings, got %d (%+v)", MaxBlockersPerPR, len(report.Findings), report.Findings)
+		t.Fatalf("expected inline cap of %d findings, got %d (%+v)", MaxBlockersPerPR, len(report.Findings), report.Findings)
 	}
 	if report.TotalCandidates < 4 {
 		t.Fatalf("expected >=4 raw candidates before cap, got %d", report.TotalCandidates)
+	}
+	if report.OverflowCount < 1 || len(report.OverflowFindings) != report.OverflowCount {
+		t.Fatalf("expected >=1 overflow blocker preserved, got count=%d findings=%+v", report.OverflowCount, report.OverflowFindings)
+	}
+	if report.DroppedFalsePositive != 0 {
+		t.Fatalf("overflow blockers must NOT be miscounted as dropped false positives, got %d", report.DroppedFalsePositive)
 	}
 	// Highest severity (CRITICAL) rules should be prioritized first
 	for _, f := range report.Findings[:2] {
@@ -43,8 +49,37 @@ func TestScanDetectsCoreSecurityAndLogicBlockers(t *testing.T) {
 			t.Fatalf("expected top findings to be CRITICAL, got %+v", f)
 		}
 	}
-	if !strings.Contains(report.Markdown, "0 Style Nits") {
-		t.Fatalf("expected zero-noise markdown summary, got:\n%s", report.Markdown)
+	if !strings.Contains(report.Markdown, "0 Style Nits") || !strings.Contains(report.Markdown, "<details>") {
+		t.Fatalf("expected zero-noise markdown summary with collapsed <details> overflow block, got:\n%s", report.Markdown)
+	}
+}
+
+func TestScanMaxBlockersUnlimitedOverride(t *testing.T) {
+	diff := `diff --git a/internal/auth/handler.go b/internal/auth/handler.go
+--- a/internal/auth/handler.go
++++ b/internal/auth/handler.go
+@@ -10,4 +10,16 @@ func Login(db *sql.DB, r *http.Request) {
++    user := r.URL.Query().Get("user")
++    rows, err := db.Query(fmt.Sprintf("SELECT * FROM users WHERE name='%s'", user))
++    if err != nil {
++        return
++    }
++    if signature == expectedSig {
++        _ = db.Exec("UPDATE users SET active=1")
++    }
++    cmd := exec.Command("sh", "-c", user)
++    _ = cmd
+ }
+`
+	report := ScanWithLimit(context.Background(), diff, LLMConfig{}, 0)
+	if report.Verdict != "BLOCK_MERGE" {
+		t.Fatalf("expected BLOCK_MERGE, got %s", report.Verdict)
+	}
+	if len(report.Findings) < 4 || report.OverflowCount != 0 || len(report.OverflowFindings) != 0 {
+		t.Fatalf("expected all >=4 blockers inline with 0 overflow when limit=0, got inline=%d overflow=%d", len(report.Findings), report.OverflowCount)
+	}
+	if strings.Contains(report.Markdown, "<details>") {
+		t.Fatalf("did not expect collapsed overflow block when unlimited, got:\n%s", report.Markdown)
 	}
 }
 

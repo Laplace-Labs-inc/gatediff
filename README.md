@@ -19,7 +19,7 @@ Governance dashboards (like L2BEAT) track on-chain multisigs and upgrade timeloc
 
 1. **Standard SCA (`Dependabot`, `govulncheck`, `cargo audit`) goes blind on shadow forks**: Once a chain redirects `cosmos-sdk`, `ibc-go`, or `go-ethereum` via `replace`, version strings no longer verify whether a security fix or sibling-path variant is actually present.
 2. **Cloud AI PR reviewers violate embargoed security**: L1 foundations and rollup teams cannot upload unpublished security patches or private hardfork branches to third-party cloud LLM APIs.
-3. **Zero-Noise Merge Gate**: GateDiff enforces a hard cap of **max 3 verified merge-blockers per PR**, **0 style nits**, and stays completely silent on clean PRs.
+3. **Zero-Noise, Zero-Loss Merge Gate**: GateDiff renders only the **top 3 highest-severity merge-blockers inline** (0 style nits) so reviews stay actionable, while preserving every remaining blocker (#4..N) in `overflow_findings` and a single collapsed `<details>` table (fixing top 3 auto-promotes the rest on next push, or pass `--max-blockers 0` for unlimited inline output).
 
 ---
 

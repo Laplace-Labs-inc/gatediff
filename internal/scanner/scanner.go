@@ -31,12 +31,15 @@ type Finding struct {
 
 // ScanReport is the structured output of GateDiff.
 type ScanReport struct {
-	Findings             []Finding `json:"findings"`
-	TotalCandidates      int       `json:"total_candidates"`
-	DroppedFalsePositive int       `json:"dropped_false_positives"`
-	SuppressedNitsCount  int       `json:"suppressed_nits_count"`
-	FilesScanned         int       `json:"files_scanned"`
-	AddedLinesScanned    int       `json:"added_lines_scanned"`
+	Findings             []Finding           `json:"findings"`
+	OverflowFindings     []Finding           `json:"overflow_findings,omitempty"`
+	OverflowCount        int                 `json:"overflow_count"`
+	InlineCap            int                 `json:"inline_cap"`
+	TotalCandidates      int                 `json:"total_candidates"`
+	DroppedFalsePositive int                 `json:"dropped_false_positives"`
+	SuppressedNitsCount  int                 `json:"suppressed_nits_count"`
+	FilesScanned         int                 `json:"files_scanned"`
+	AddedLinesScanned    int                 `json:"added_lines_scanned"`
 	Verdict              string              `json:"verdict"` // BLOCK_MERGE | PASS_CLEAN
 	LLMUsed              bool                `json:"llm_used"`
 	LocalEngine          *LocalEngineReceipt `json:"local_engine,omitempty"`
@@ -108,8 +111,16 @@ var (
 	reL1DivBeforeMul = regexp.MustCompile(`\(\s*[a-zA-Z0-9_.]*(?:amount|amt|fee|reward|stake|value|balance|total)[a-zA-Z0-9_.]*\s*/\s*(?:10000|10_000|1000|1_000|100|bps_denom|BPS_DENOM)\s*\)\s*\*`)
 )
 
-// Scan runs Stage-1 deterministic merge-blocker analysis + Stage-2 triage gate (+ optional LLM witness verification).
+// Scan runs Stage-1 deterministic merge-blocker analysis + Stage-2 triage gate (+ optional LLM witness verification)
+// using the default inline cap of MaxBlockersPerPR (overflow blockers are preserved in OverflowFindings).
 func Scan(ctx context.Context, rawDiff string, llmCfg LLMConfig) ScanReport {
+	return ScanWithLimit(ctx, rawDiff, llmCfg, MaxBlockersPerPR)
+}
+
+// ScanWithLimit runs GateDiff with a configurable inline blocker cap (`<= 0` means unlimited).
+// Verified blockers beyond `maxInlineBlockers` are never silently dropped or miscounted as false positives;
+// they are preserved in `OverflowFindings` and rendered in a single collapsed `<details>` table.
+func ScanWithLimit(ctx context.Context, rawDiff string, llmCfg LLMConfig, maxInlineBlockers int) ScanReport {
 	start := time.Now()
 	parsed := diff.Parse(rawDiff)
 
@@ -129,33 +140,45 @@ func Scan(ctx context.Context, rawDiff string, llmCfg LLMConfig) ScanReport {
 	}
 
 	totalCandidates := len(candidates)
-	triaged, droppedFP := ApplyTriageGate(candidates)
+	ranked, _, droppedFP := ApplyTriageGateWithLimit(candidates, 0)
 
 	llmUsed := false
 	var localReceipt *LocalEngineReceipt
-	if llmCfg.Enabled() && len(triaged) > 0 {
-		verified, llmDropped, ok, receipt := VerifyWithLLMTelemetry(ctx, llmCfg, triaged, rawDiff)
+	if llmCfg.Enabled() && len(ranked) > 0 {
+		verified, llmDropped, ok, receipt := VerifyWithLLMTelemetry(ctx, llmCfg, ranked, rawDiff)
 		localReceipt = receipt
 		if ok {
 			llmUsed = true
 			droppedFP += llmDropped
-			triaged = verified
+			ranked = verified
 		}
 	}
 
-	if len(triaged) > MaxBlockersPerPR {
-		triaged = triaged[:MaxBlockersPerPR]
+	inlineCap := maxInlineBlockers
+	if inlineCap < 0 {
+		inlineCap = 0
+	}
+	var findings []Finding
+	var overflow []Finding
+	if inlineCap > 0 && len(ranked) > inlineCap {
+		findings = ranked[:inlineCap]
+		overflow = ranked[inlineCap:]
+	} else {
+		findings = ranked
 	}
 
 	verdict := "PASS_CLEAN"
-	if len(triaged) > 0 {
+	if len(findings) > 0 || len(overflow) > 0 {
 		verdict = "BLOCK_MERGE"
 	}
 
-	suppressedNits := estimateSuppressedNits(parsed.TotalAddedLines, len(triaged))
+	suppressedNits := estimateSuppressedNits(parsed.TotalAddedLines, len(findings)+len(overflow))
 
 	report := ScanReport{
-		Findings:             triaged,
+		Findings:             findings,
+		OverflowFindings:     overflow,
+		OverflowCount:        len(overflow),
+		InlineCap:            inlineCap,
 		TotalCandidates:      totalCandidates,
 		DroppedFalsePositive: droppedFP,
 		SuppressedNitsCount:  suppressedNits,
@@ -342,16 +365,24 @@ func evaluateLine(f diff.FileDiff, al diff.AddedLine, ctxText, hunkText string) 
 	return out
 }
 
-// ApplyTriageGate deduplicates findings, ranks by severity/confidence, and enforces MaxBlockersPerPR.
+// ApplyTriageGate deduplicates findings, ranks by severity/confidence, and returns the top MaxBlockersPerPR
+// findings alongside the deduplicated drop count (overflow findings are NOT miscounted as false positives).
 func ApplyTriageGate(candidates []Finding) ([]Finding, int) {
+	top, _, dropped := ApplyTriageGateWithLimit(candidates, MaxBlockersPerPR)
+	return top, dropped
+}
+
+// ApplyTriageGateWithLimit deduplicates and ranks all findings, splitting into `(top, overflow, droppedDuplicates)`.
+// When `limit <= 0`, all deduplicated findings are returned in `top` with `overflow == nil`.
+func ApplyTriageGateWithLimit(candidates []Finding, limit int) ([]Finding, []Finding, int) {
 	seen := make(map[string]bool)
 	deduped := make([]Finding, 0, len(candidates))
-	dropped := 0
+	droppedDuplicates := 0
 
 	for _, c := range candidates {
 		key := fmt.Sprintf("%s:%d:%s", c.File, c.Line, c.RuleID)
 		if seen[key] {
-			dropped++
+			droppedDuplicates++
 			continue
 		}
 		seen[key] = true
@@ -373,11 +404,10 @@ func ApplyTriageGate(candidates []Finding) ([]Finding, int) {
 		return deduped[i].Line < deduped[j].Line
 	})
 
-	if len(deduped) > MaxBlockersPerPR {
-		dropped += len(deduped) - MaxBlockersPerPR
-		deduped = deduped[:MaxBlockersPerPR]
+	if limit > 0 && len(deduped) > limit {
+		return deduped[:limit], deduped[limit:], droppedDuplicates
 	}
-	return deduped, dropped
+	return deduped, nil, droppedDuplicates
 }
 
 func severityScore(s string) int {
@@ -435,9 +465,19 @@ func FormatPRMarkdown(r ScanReport) string {
 		return b.String()
 	}
 
-	fmt.Fprintf(&b, "### GateDiff: %d Verified Merge-Blocker(s) Found (0 Style Nits)\n\n", len(r.Findings))
-	fmt.Fprintf(&b, "> Scanned `%d` file(s) (`+%d` lines) in `%dms` · Hard cap: max `%d` blockers/PR · ~%d minor nits suppressed.\n\n",
-		r.FilesScanned, r.AddedLinesScanned, r.LatencyMs, MaxBlockersPerPR, r.SuppressedNitsCount)
+	totalBlockers := len(r.Findings) + len(r.OverflowFindings)
+	if r.OverflowCount > 0 {
+		fmt.Fprintf(&b, "### GateDiff: %d Verified Merge-Blocker(s) Found (Showing Top %d Inline · +%d Queued Below · 0 Style Nits)\n\n",
+			totalBlockers, len(r.Findings), r.OverflowCount)
+	} else {
+		fmt.Fprintf(&b, "### GateDiff: %d Verified Merge-Blocker(s) Found (0 Style Nits)\n\n", len(r.Findings))
+	}
+	capLabel := "unlimited"
+	if r.InlineCap > 0 {
+		capLabel = fmt.Sprintf("top %d inline", r.InlineCap)
+	}
+	fmt.Fprintf(&b, "> Scanned `%d` file(s) (`+%d` lines) in `%dms` · Display policy: `%s` · ~%d minor nits suppressed.\n\n",
+		r.FilesScanned, r.AddedLinesScanned, r.LatencyMs, capLabel, r.SuppressedNitsCount)
 	if r.LocalEngine != nil {
 		b.WriteString(formatLocalEngineLine(r.LocalEngine))
 		b.WriteString("\n")
@@ -453,6 +493,17 @@ func FormatPRMarkdown(r ScanReport) string {
 			fmt.Fprintf(&b, "- **Witness / PoC**: %s\n", f.Witness)
 		}
 		b.WriteString("\n")
+	}
+	if len(r.OverflowFindings) > 0 {
+		fmt.Fprintf(&b, "<details>\n<summary>+%d additional verified blocker(s) queued (hidden from inline view to prevent alert fatigue — click to expand, fix top %d to auto-promote on next push, or run with <code>--max-blockers 0</code>)</summary>\n\n",
+			len(r.OverflowFindings), len(r.Findings))
+		b.WriteString("| # | Severity | Rule | Location | Summary |\n")
+		b.WriteString("| --- | --- | --- | --- | --- |\n")
+		for idx, of := range r.OverflowFindings {
+			fmt.Fprintf(&b, "| %d | `%s` | `%s` | `%s:%d` | %s |\n",
+				len(r.Findings)+idx+1, of.Severity, of.RuleID, of.File, of.Line, of.Title)
+		}
+		b.WriteString("\n</details>\n\n")
 	}
 	b.WriteString("---\n*Verified by **GateDiff** — Merge-blocker security & logic bugs only. Zero style nits.*")
 	return b.String()

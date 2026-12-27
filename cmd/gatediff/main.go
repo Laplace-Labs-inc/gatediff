@@ -19,6 +19,7 @@ func main() {
 	format := flag.String("format", "markdown", "Output format: markdown or json")
 	exitOnBlocker := flag.Bool("exit-on-blocker", false, "Exit with code 1 when >=1 merge-blocker is found")
 	localEngine := flag.String("local-engine", "", "Local cart-engine serve-v2 base URL for 100% offline Stage-2 witness verification (e.g. http://127.0.0.1:8097)")
+	maxBlockers := flag.Int("max-blockers", scanner.MaxBlockersPerPR, "Max inline merge-blockers shown per PR (0 = unlimited; remaining blockers appear in a collapsed overflow summary)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -52,7 +53,7 @@ func main() {
 	if strings.TrimSpace(*localEngine) != "" {
 		llmCfg = scanner.ApplyLocalEngine(llmCfg, *localEngine)
 	}
-	report := scanner.Scan(ctx, rawDiff, llmCfg)
+	report := scanner.ScanWithLimit(ctx, rawDiff, llmCfg, *maxBlockers)
 
 	if strings.EqualFold(*format, "json") {
 		enc := json.NewEncoder(os.Stdout)
