@@ -7,5 +7,6 @@ pub mod kernels;
 pub mod moe_stream;
 pub mod multiplane;
 pub mod qwen2_v2;
+pub mod qwen4_v3;
 pub mod tbase;
 pub mod tokenizer;

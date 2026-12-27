@@ -4,7 +4,7 @@
 
 **Code-Level Release & Upstream Patch-Parity Registry for Rust/Go L1s, Rollups & Bridges — paired with a Zero-Egress Local Differential Verification Gate.**
 
-> **Release Status (`v0.2.0` — Zero-Multiply `TBASE02` Local Server + Offline `GateDiff` + GPU VRAM Amnesia)**: `v0.2.0` upgrades our standalone Pure-Rust zero-multiply engine (`cart-engine`, 0 PyTorch / 0 C++ / 0 CUDA SDK) with **`serve-v2`** — an OpenAI-compatible HTTP/1.1 daemon (`GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/cart/mount`, `POST /v1/cart/evict`) running full 28-layer `Qwen2.5-1.5B-Instruct` (`4-Plane Core + 2-Plane 3:1 + Online H_128`, `863.9 MB / 3.69 bpw`) at **`117.1 tok/s`** on RTX 5070 Ti with per-request hardware-verified GDDR7 VRAM wipe (**`118,205,516 B` wiped, `gpu_residual_or=0`**) — and wires **`gatediff --local-engine`** for 100% offline Stage-2 witness verification (**`110.0 tok/s`**, `0 B` cloud egress). For `35B`-class scaling, our **`Stream-BitDistill`** 100% zero-multiply `Qwen4-35B-A3B` (`34.491B` params) achieves **`29/34 (85.3%)`** on the 34-task D1–D5 Arena (`15.72 GB / 3.65 bpw`, `1.48 GiB` bake VRAM, `157.1 tok/s`) — see [`docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md`](docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md) and [`docs/CART_ENGINE_V2_E2E_AND_ECSQ_RESULTS.md`](docs/CART_ENGINE_V2_E2E_AND_ECSQ_RESULTS.md).
+> **Release Status (`v0.3.0` — 100% Standalone Pure-Rust 40-Layer `Qwen4-35B-A3B` on 12 GB Consumer GPU)**: `v0.3.0` ships **`prompt-v3`** and **`serve-v3`** (`crates/cart-engine/src/qwen4_v3.rs`), executing all 40 layers of **`Qwen/Qwen4-35B-A3B` (`34.491B` params)** — 30 Gated DeltaNet (`kh = vh % 16`), 10 Full GQA (partial NeoX RoPE=64), 4-stream Hyper-Connections, Layer-1 `IQ4_NL` PLE n-gram hashing, and 40 Top-8 MoE (10,240 routed + 40 shared experts) — **100% in Pure Rust zero-multiply PTX 7.5** (0 PyTorch / 0 C++ / 0 CUDA SDK) at **`9,211 MiB / 12,227 MiB`** on RTX 5070 Ti (`2,986` expert cache slots, **`4.0–7.5 tok/s`**, **`75.7–83.5%`** hit rate, **`2.21 GB` GPU VRAM wiped with `gpu_residual_or=0`**). End-to-end offline `gatediff --local-engine` authored a `stage2_llm_witness` PoC and returned **`BLOCK_MERGE`** (`7.5 tok/s`, `0 B` cloud egress) — see [`docs/QWEN4_35B_PURE_RUST_V3_RESULTS.md`](docs/QWEN4_35B_PURE_RUST_V3_RESULTS.md). Previously (`v0.2.0`), `serve-v2` runs full 28-layer `Qwen2.5-1.5B-Instruct` (`863.9 MB / 3.69 bpw`) at **`117.1 tok/s`** (`118,205,516 B` wiped, `gpu_residual_or=0`) — see [`docs/CART_ENGINE_V2_E2E_AND_ECSQ_RESULTS.md`](docs/CART_ENGINE_V2_E2E_AND_ECSQ_RESULTS.md) and [`docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md`](docs/CART_ENGINE_V2_AND_QWEN4_34TASK_RESULTS.md).
 
 - **Live 26-Protocol Registry**: https://gatediff.laplace-labs.com
 - **Q4 2026 Research Teardown (`go.mod replace` & Downstream Fork Blindspot)**: https://gatediff.laplace-labs.com/report
@@ -33,6 +33,30 @@ Governance dashboards (like L2BEAT) track on-chain multisigs and upgrade timeloc
 
 ### Core Backend & Security Merge-Blockers (`Go`, `Rust`, `TS/JS`, `Python`)
 `SEC-SQLI`, `SEC-CMD`, `SEC-SECRET`, `SEC-AUTH-TIMING`, `SEC-PATH-SSRF`, `SEC-XSS-EVAL`, `SEC-TLS-INSECURE`, `BUG-ERR-SWALLOW`, `BUG-RESOURCE-LEAK`, `BUG-MUTEX-LOCK`, `BUG-RUST-UNWRAP`, `BUG-FAILOPEN-AUTH` (explicitly immune to classic regex FPs like `description` or `container.key`).
+
+---
+
+## `v0.3.0` Pure-Rust `Qwen4-35B-A3B` (`34.491B` Params) on 12 GB Consumer GPU
+
+Run the full 40-layer zero-multiply `Qwen4-35B-A3B` (`TBASE03F`, `23.100 GB` NVMe archive + `IQ4_NL` PLE `mmap`) standalone in Pure Rust with fixed-slot + LRU GDDR7 expert streaming and hardware-verified VRAM amnesia:
+
+```bash
+# 1) Bake all 40 layers locally (312.5s, 1.70 GiB peak VRAM)
+python scripts/bake_qwen4_tbase3_full.py
+
+# 2) Run direct zero-multiply generation (RTX 5070 Ti 12 GB)
+./cart-engine prompt-v3 --model dist/sbd_work/qwen4-35b-v3.tbase3 --vram-cache-mb 5600 --raw --max-tokens 24 "The capital of France is"
+
+# 3) Serve OpenAI-compatible HTTP/1.1 daemon (healthy in 6s, 9,211 MiB VRAM) & verify PR diffs offline
+./cart-engine serve-v3 --model dist/sbd_work/qwen4-35b-v3.tbase3 --listen 127.0.0.1:8098 --vram-cache-mb 5600 --no-think
+git diff origin/main...HEAD | ./gatediff --local-engine http://127.0.0.1:8098 --format markdown
+```
+
+Measured live on RTX 5070 Ti 12 GB ([`docs/QWEN4_35B_PURE_RUST_V3_RESULTS.md`](docs/QWEN4_35B_PURE_RUST_V3_RESULTS.md)):
+- **Raw completion (`"The capital of France is"`)**: exact Top-1 `" Paris"` (`token_id=11751`), **`4.0 tok/s`**, **`83.54%`** cache hit rate, **`2,205,585,508 B` (`2.21 GB`)** VRAM wiped (`gpu_residual_or=0`).
+- **Korean & Python coding (`--no-think`)**: fluent Korean explanation (**`4.8 tok/s`**, `79.27%` hit rate) and `binary_search_left` lower-bound Python implementation (**`6.2 tok/s`**, `75.72%` hit rate), both `gpu_residual_or=0`.
+- **Offline `serve-v3` + `.cart` + `gatediff --local-engine`**: `/v1/chat/completions` (`"Paris"`, **`6.3 tok/s`**), `.cart` mount **`15.82 ms`** / evict **`1.251 ms`** (`gpu_residual_or=0`), SQLi diff **`BLOCK_MERGE`** with 35B `stage2_llm_witness` (**`7.5 tok/s`**, `51.2s` wall time, `2.21 GB` VRAM wiped, `gpu_residual_or=0`).
+- **Honest `v0.3.0` throughput note**: `4.0–7.5 tok/s` reflects cold-cache PCIe streaming (`2.8–27.4 GB/req`), non-pipelined PTX launches, and synchronous `2.21 GB` wipe. Async copy-stream pipelining is planned for `v0.4.0`.
 
 ---
 
